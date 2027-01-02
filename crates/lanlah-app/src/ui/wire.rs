@@ -92,6 +92,21 @@ impl Path {
         from + (to - from) * ((distance - start) / (end - start).max(f32::EPSILON))
     }
 
+    /// How far from the beginning it gets closest to a place.
+    pub(crate) fn nearest(&self, place: Point) -> f32 {
+        let mut closest = (f32::INFINITY, 0.0);
+        for (ends, start) in self.points.windows(2).zip(&self.distances) {
+            let (way, to) = (ends[1] - ends[0], place - ends[0]);
+            let long = length(way).max(f32::EPSILON);
+            let along = ((way.x * to.x + way.y * to.y) / long).clamp(0.0, long);
+            let away = (ends[0] + way * (along / long)).distance(place);
+            if away < closest.0 {
+                closest = (away, start + along);
+            }
+        }
+        closest.1
+    }
+
     /// The stretch between two distances from the beginning.
     pub(crate) fn part(&self, from: f32, to: f32) -> Self {
         let (from, to) = (from.max(0.0), to.min(self.length()));
@@ -428,6 +443,18 @@ mod tests {
         let middle = path.at(80.0 + 10.0 * FRAC_PI_2);
         let distance = middle.distance(Point::new(80.0, 20.0));
         assert!((distance - 20.0).abs() < 0.2, "{middle:?}");
+    }
+
+    #[test]
+    fn a_path_knows_where_it_passes_a_place() {
+        let path = corner();
+        assert!((path.nearest(Point::new(30.0, 12.0)) - 30.0).abs() < 0.01);
+        assert!(path.nearest(Point::new(-9.0, 3.0)) < 0.01);
+        let end = path.nearest(Point::new(104.0, 500.0));
+        assert!((end - path.length()).abs() < 0.01);
+        // It is the same place that it finds from there.
+        let middle = path.length() / 2.0;
+        assert!((path.nearest(path.at(middle)) - middle).abs() < 0.1);
     }
 
     #[test]

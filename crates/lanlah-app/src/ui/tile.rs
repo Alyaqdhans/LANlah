@@ -8,7 +8,7 @@ use iced::{Alignment, Color, Event, Length, Padding, Point, Rectangle, Size, The
 
 use super::Element;
 use super::steer::{self, Kind};
-use super::theme::Colors;
+use super::theme::{Colors, is_apart, mix};
 use crate::render::Renderer;
 
 /// How a [`Tile`] looks while things happen to it.
@@ -51,8 +51,23 @@ impl Look {
         }
     }
 
-    /// A large letter that can be pressed. It takes the colour of the line.
-    pub(crate) fn letter(colors: &Colors) -> Self {
+    /// The letter of somebody, which can be pressed. Under the pointer it comes closer to the
+    /// text. One that looks like the text already takes the colour of the line.
+    pub(crate) fn letter(colors: &Colors, color: Color) -> Self {
+        let hovered = if is_apart(color, colors.ink) {
+            mix(color, colors.ink, 0.4)
+        } else {
+            colors.line
+        };
+        Self {
+            text: Some(color),
+            text_hovered: Some(hovered),
+            ..Self::default()
+        }
+    }
+
+    /// The name of somebody, which can be pressed. It takes the colour of the line.
+    pub(crate) fn name(colors: &Colors) -> Self {
         Self {
             text_hovered: Some(colors.line),
             ..Self::default()

@@ -12,7 +12,7 @@ use rusqlite::{Connection, OpenFlags};
 
 use crate::groups::Groups;
 use crate::keep::Tidying;
-use crate::{PATIENCE, Result, SCHEMA_VERSION, Store, StoreError, migrate};
+use crate::{PATIENCE, Result, SCHEMA_VERSION, Store, StoreError, Wishes, migrate};
 
 /// Whether there is another computer, in the table `upkeep`.
 const SHARED: i64 = 1;
@@ -110,7 +110,7 @@ impl Store {
         Ok(Self {
             db,
             me,
-            usual: None,
+            wishes: Wishes::default(),
             clock: Clock::default(),
             groups: Groups::default(),
             tidying: Tidying::default(),

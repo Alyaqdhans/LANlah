@@ -6,9 +6,11 @@
 pub(crate) mod bridges;
 pub(crate) mod changes;
 pub(crate) mod chat;
+pub(crate) mod cutting;
 pub(crate) mod desktop;
 pub(crate) mod dialog;
 pub(crate) mod files;
+pub(crate) mod films;
 pub(crate) mod finding;
 pub(crate) mod inside;
 pub(crate) mod keeping;
@@ -50,8 +52,8 @@ use lanlah_engine::wire::file::AttachmentId;
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
 use lanlah_engine::wire::op::{MAX_NAME, Timestamp};
 use lanlah_engine::{
-    Command, Content, Conversation, Engine, Entry, Event, Interest, Kind, Lock, Network, Notice,
-    Offer, Part, Paths, PeerPreferences, Person, Ready, Record, Settings,
+    Command, Connection, Content, Conversation, Engine, Entry, Event, Interest, Kind, Lock,
+    Network, Notice, Offer, Part, Paths, PeerPreferences, Person, Ready, Record, Settings,
 };
 use lanlah_plugins::House;
 use lanlah_plugins::needs::Need;
@@ -173,6 +175,8 @@ pub(crate) enum Menu {
     Chain(ConversationId),
     /// For how long messages of a conversation are kept.
     Keep(ConversationId),
+    /// The same for all of them, on the first page.
+    KeepAll,
     /// How long members of a group have to wait between two messages.
     Slow(ConversationId),
     /// What the user wants to be told about a conversation.
@@ -186,6 +190,15 @@ pub(crate) enum Menu {
     Connection(PeerId),
     /// How what somebody shows is made, or how it arrives.
     Show(PeerId),
+    /// Who watches that.
+    Watchers(PeerId),
+    /// How good what the user shows is, and everything else about it.
+    Sharing,
+    /// Which microphone is used and how, and the same for the speakers.
+    Microphone,
+    Speakers,
+    /// Which noise is removed, and what else is done to the voice of the user.
+    Noise,
     /// Which role somebody has in a group, and which others they could get.
     Role(ConversationId, PeerId),
     /// What the user would like to do in the voice of a group.
@@ -325,6 +338,8 @@ pub(crate) enum Message {
     SetInterest(ConversationId, Interest),
     SetFavorite(PeerId, bool),
     Unblock(PeerId),
+    /// Removes somebody from the list who is not there.
+    Remove(PeerId),
 
     /// Text that no field was interested in.
     Typed(window::Id, String),
@@ -352,6 +367,8 @@ pub(crate) enum Message {
     /// A key went down or up in the window, where nobody else can say that.
     TalkKey(KeyName, bool),
     Show(show::Action),
+    Film(films::Action),
+    Cut(cutting::Action),
     Keeping(keeping::Action),
     Files(files::Action),
     Inside(inside::Action),
@@ -469,6 +486,8 @@ pub(crate) struct App {
     pub(crate) adapters: Option<Vec<Gpu>>,
     pub(crate) voice: voice::State,
     pub(crate) show: show::State,
+    pub(crate) film: films::State,
+    pub(crate) cutting: Option<cutting::Cutting>,
     pub(crate) keeping: keeping::State,
     pub(crate) files: files::State,
     pub(crate) desktop: desktop::State,
@@ -593,6 +612,10 @@ fn choose_card(settings: &Settings) {
 
 impl App {
     /// The application as it is when the window opens.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "everything begins here, one thing after the other"
+    )]
     pub(crate) fn boot(start: Start) -> (Self, Task<Message>) {
         let Start {
             mut options,
@@ -651,6 +674,8 @@ impl App {
             adapters: None,
             voice: voice::State::new(ears),
             show: show::State::default(),
+            film: films::State::default(),
+            cutting: None,
             keeping: keeping::State::default(),
             files: files::State::default(),
             desktop,
@@ -703,7 +728,10 @@ impl App {
     /// is, and whether there is a newer one.
     pub(crate) fn title(&self, window: window::Id) -> String {
         if let Some(own) = self.show.own_window(window) {
-            return self.name(own.peer);
+            return match own.sight {
+                show::Screened::Show(peer) => self.name(peer),
+                show::Screened::Film => self.film_name(),
+            };
         }
         let mut title = format!("LANlah {}", lanlah_engine::VERSION);
         if let Some(news) = self.news().filter(|news| !self.skips(news.version)) {
@@ -785,10 +813,17 @@ impl App {
             .map_or_else(|| peer.short(), Person::name)
     }
 
+    /// How somebody is connected. Nobody hears that about those who appear to be away, unless they
+    /// talk to the user.
+    pub(crate) fn connection_of(&self, peer: PeerId) -> Option<&Connection> {
+        let person = self.people.get(&peer)?;
+        let is_seen = person.availability().is_some() || self.voice.is_with(peer);
+        person.connection.as_ref().filter(|_| is_seen)
+    }
+
     /// What has happened lately on the connection to somebody, while there is one.
     pub(crate) fn record(&self, peer: PeerId) -> Option<&Arc<Record>> {
-        let person = self.people.get(&peer)?;
-        Some(&person.connection.as_ref()?.record)
+        Some(&self.connection_of(peer)?.record)
     }
 
     /// Whether somebody wants to be reached, or `None` if they are not there.
@@ -871,6 +906,16 @@ impl App {
         } else {
             time::every(Duration::from_millis(20)).map(|_| Message::RemoteOutside)
         };
+        // The time of a film is written next to it.
+        let is_cutting = self
+            .cutting
+            .as_ref()
+            .is_some_and(cutting::Cutting::is_playing);
+        let seconds = if self.film.is_playing() || is_cutting {
+            time::every(Duration::from_millis(250)).map(|_| Message::Film(films::Action::Tick))
+        } else {
+            Subscription::none()
+        };
         let fades = if self.fade.is_moving() {
             window::frames().map(Message::Faded)
         } else {
@@ -882,6 +927,7 @@ impl App {
             event::listen_with(listen),
             self.key_subscription(),
             ticks,
+            seconds,
             #[cfg(feature = "remote")]
             orders,
         ])
@@ -985,13 +1031,7 @@ impl App {
                 let shown = self.show(conversation);
                 Task::batch([shown, self.talk(Talk::GoTo(message, time))])
             }
-            Message::Leave => {
-                if let Some(chat) = self.current_mut() {
-                    chat.leave();
-                }
-                self.open = None;
-                self.refocus()
-            }
+            Message::Leave => self.go_home(),
             Message::Meet(peer) => {
                 self.menu = None;
                 let conversation = ConversationId::direct(self.me, peer);
@@ -1040,6 +1080,7 @@ impl App {
                 self.prefer(peer, |preferences| preferences.favorite = favorite);
                 Task::none()
             }
+            Message::Remove(peer) => self.remove_person(peer),
             Message::Unblock(peer) => {
                 self.prefer(peer, |preferences| preferences.blocked = false);
                 Task::none()
@@ -1103,6 +1144,8 @@ impl App {
                 Task::none()
             }
             Message::Show(action) => self.handle_show(action),
+            Message::Film(action) => self.handle_film(action),
+            Message::Cut(action) => self.handle_cutting(action),
             Message::Keeping(action) => self.handle_keeping(action),
             Message::Files(action) => self.handle_files(action),
             Message::Inside(action) => self.handle_inside(action),
@@ -1295,6 +1338,44 @@ impl App {
             && self.form.is_none()
             && self.menu.is_none()
             && self.files.viewed.is_none()
+            && self.cutting.is_none()
+    }
+
+    /// Whether something else lies in front of the conversation that looks like it, so that nobody
+    /// has to see what goes on there.
+    pub(crate) fn is_behind(&self) -> bool {
+        self.form.is_some() || self.viewed().is_some() || self.cutting.is_some()
+    }
+
+    fn go_home(&mut self) -> Task<Message> {
+        self.leave_film();
+        if let Some(chat) = self.current_mut() {
+            chat.leave();
+        }
+        self.open = None;
+        self.refocus()
+    }
+
+    /// Removes somebody from the list, together with the conversation with them.
+    fn remove_person(&mut self, peer: PeerId) -> Task<Message> {
+        self.menu = None;
+        self.send(Command::Forget(peer));
+        if self.open == Some(ConversationId::direct(self.me, peer)) {
+            return self.go_home();
+        }
+        Task::none()
+    }
+
+    /// Clears conversations. What is not in the list any more after that does not stay open either.
+    fn clear(&mut self, conversations: Vec<ConversationId>) -> Task<Message> {
+        let goes = self.current().is_some_and(|chat| {
+            let is_listed = chat.info.joined && matches!(chat.info.kind, Kind::Group { .. });
+            conversations.contains(&chat.info.id) && !is_listed
+        });
+        for conversation in conversations {
+            self.send(Command::Clear(conversation));
+        }
+        if goes { self.go_home() } else { Task::none() }
     }
 
     fn show(&mut self, conversation: ConversationId) -> Task<Message> {
@@ -1304,7 +1385,9 @@ impl App {
         self.leave_inside();
         self.rights = None;
         self.files.viewed = None;
+        self.end_cutting();
         if self.open != Some(conversation) && self.chats.contains_key(&conversation) {
+            self.leave_film();
             if let Some(previous) = self.current_mut() {
                 previous.leave();
             }
@@ -1446,6 +1529,9 @@ impl App {
                 }
                 if self.files.viewed.is_some() {
                     return self.handle_files(files::Action::Look(None));
+                }
+                if self.cutting.is_some() {
+                    return self.leave_cutting();
                 }
                 if self.keys.catching.take().is_some() {
                     return Task::none();
@@ -1591,6 +1677,10 @@ impl App {
             Ok(task) => return task,
             Err(event) => event,
         };
+        let event = match self.hear_film(event) {
+            Ok(task) => return task,
+            Err(event) => event,
+        };
         let event = match self.hear_keeping(event) {
             Ok(task) => return task,
             Err(event) => event,
@@ -1607,6 +1697,12 @@ impl App {
             Event::Person(person) => {
                 self.people.insert(person.id, *person);
                 return self.tell_news();
+            }
+            Event::Forgotten(peer) => {
+                let conversation = ConversationId::direct(self.me, peer);
+                self.people.remove(&peer);
+                self.chats.remove(&conversation);
+                self.open = self.open.filter(|open| *open != conversation);
             }
             Event::Bridges(bridges) => return self.hear_bridges(bridges),
             Event::Conversation(info) => return self.hear_conversation(*info),
@@ -2104,6 +2200,10 @@ impl App {
                 self.send(Command::LoadOrigin(message));
                 release_focus()
             }
+            Menu::Microphone | Menu::Speakers => {
+                self.send(Command::ListDevices);
+                release_focus()
+            }
             // The selection that the menu is about has to stay visible.
             Menu::Field(_) => Task::none(),
             _ => release_focus(),
@@ -2154,7 +2254,7 @@ impl App {
                 self.dialog = Some(Dialog::nickname(peer, &current.unwrap_or_default()));
             }
             Action::Propose(group, topic) => {
-                let current = self.current_rule(group, topic);
+                let current = self.current_rules(group, topic);
                 self.dialog = Some(Dialog::Propose {
                     group,
                     topic,
@@ -2310,14 +2410,17 @@ impl App {
             }
             Question::EndRole(group, role) => return self.end_role(group, role),
             Question::HandOver(group, peer) => return self.hand_over(group, peer),
-            Question::ForgetEverywhere(keep) => self.keep_all(keep),
+            Question::ForgetEverywhere(storage) => self.keep_all(storage),
+            Question::Remove(peer) => return self.remove_person(peer),
+            Question::Clear(conversation) | Question::Discard(conversation) => {
+                return self.clear(vec![conversation]);
+            }
             Question::ClearEverything => {
-                for conversation in self.chats.keys() {
-                    self.send(Command::Clear(*conversation));
-                }
+                let task = self.clear(self.chats.keys().copied().collect());
                 self.dialog = None;
                 self.inspect();
-                return self.toast(Tone::Good, self.ui.say(Phrase::HasCleared));
+                let done = self.toast(Tone::Good, self.ui.say(Phrase::HasCleared));
+                return Task::batch([task, done]);
             }
             other => {
                 if let Some(command) = other.command(self.me) {
@@ -2413,7 +2516,17 @@ impl App {
     fn handle_preferences(&mut self, action: preferences::Action) -> Task<Message> {
         use preferences::Action;
 
-        self.menu = None;
+        // Where there is more than one thing to choose, the menu stays.
+        let stays = matches!(
+            self.menu,
+            Some((
+                Menu::Sharing | Menu::Microphone | Menu::Speakers | Menu::Noise,
+                _
+            ))
+        );
+        if !stays || !matches!(action, Action::Change(_)) {
+            self.menu = None;
+        }
         match action {
             Action::About(plugin) => {
                 self.plugins.unfolded = Some(plugin);
@@ -2530,8 +2643,11 @@ impl App {
 
     /// Everybody who can be brought into a group.
     pub(crate) fn acquaintances(&self) -> Vec<&Person> {
-        let known =
-            |person: &&Person| !person.preferences.blocked && !person.profile.name.is_empty();
+        let known = |person: &&Person| {
+            let choices = &person.preferences;
+            let is_listed = !choices.removed || person.availability().is_some();
+            is_listed && !choices.blocked && !person.profile.name.is_empty()
+        };
         let mut people: Vec<&Person> = self.people.values().filter(known).collect();
         people.sort_by_cached_key(|person| {
             (
@@ -2578,13 +2694,18 @@ fn knocks(folder: PathBuf) -> impl stream::Stream<Item = Knock> {
     stream::unfold(None, move |door| {
         let folder = folder.clone();
         async move {
-            let opened = door.map_or_else(|| Door::open(&folder), Ok);
-            let mut door = opened
-                .map_err(|error| tracing::warn!(%error, "nobody can knock"))
-                .ok()?;
-            let knock = door.knocked().await;
-            let knock = knock.map_err(|error| tracing::warn!(%error, "nobody can knock any more"));
-            Some((knock.ok()?, Some(door)))
+            let mut known = door;
+            loop {
+                let mut door = match known.take() {
+                    Some(door) => door,
+                    None => Door::open_soon(&folder).await,
+                };
+                match door.knocked().await {
+                    Ok(knock) => return Some((knock, Some(door))),
+                    // The next round begins with another one.
+                    Err(error) => tracing::warn!(%error, "the door has to be opened anew"),
+                }
+            }
         }
     })
 }

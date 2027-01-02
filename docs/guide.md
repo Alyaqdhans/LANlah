@@ -11,6 +11,7 @@
 - [Writing messages](#writing-messages)
 - [Sending files](#sending-files)
 - [Pictures](#pictures)
+- [Videos](#videos)
 - [Groups](#groups)
 - [Roles and rights](#roles-and-rights)
 - [Votes](#votes)
@@ -43,13 +44,14 @@ One line runs from the person you're talking to down to the place where you writ
 | A green line under someone's letter | They're online |
 | Half a line, in yellow | They're away from their computer |
 | A red line with a gap | They don't want to be disturbed |
+| The colour of a letter | The one this person has chosen for their line. Someone with a version older than 1.1 has a letter in the colour of the text |
 | A grey letter without a line | They're offline |
 | The line also runs along the top | There's a call in this conversation |
-| A letter in a call is violet | This person is sharing their screen |
+| A letter in a call is purple | This person is sharing their screen |
 | The line swings under someone | That's who you hear talking |
 | A screen hangs from the line | Someone is sharing it, and you're watching |
 
-Next to it is the list, in two parts: **Groups** and **People**. Press the name of a part to fold it up. It then says how many unread messages are in there. The house at the top takes you back to the start screen, where everyone who's online stands on the line.
+Next to it is the list, in two parts: **Groups** and **People**. Press the name of a part to fold it up. It then says how many unread messages are in there. The house at the top takes you back to the start screen, where everyone who's online stands on the line. Everyone else you've met is listed below. To remove someone, right-click them there and choose **Remove from the list**. Your chat with them goes too, and as soon as they're online again, they're back.
 
 Press the name of an open conversation to see everything about it: members, pinned messages, the connection, [its history](#the-message-chain), how long messages are kept, muting and blocking.
 
@@ -87,13 +89,15 @@ You can turn off any network you don't want to use in **Settings → Network**.
 
 **To call one person,** press the phone next to their name. It rings on their side until they answer, decline, or 45 seconds have passed. A missed call is noted in the conversation and counts as unread. When a call is over, the chat says how long it was, in groups too.
 
-During a call, a row above your own name shows where you're talking, whatever else you're looking at. Use it to mute your microphone, stop hearing the others, or hang up.
+During a call, a row above your own name shows where you're talking, whatever else you're looking at. Use it to mute your microphone, stop hearing the others, or hang up. Without a call, the microphone and the headphones stand next to your name. What you choose there is how your next call begins.
+
+Right-click the microphone, the headphones, noise removal or screen sharing, or press the small arrow next to it, and you can choose another device, change the volume or the quality, and get to the rest of the settings.
 
 Press someone's name on the line to change how loud they are for you, from silent to twice as loud. LANlah remembers it.
 
 LANlah notices when you talk and sends nothing in between. If it cuts you off, you can change that in **Settings → Voice**: set how loud you have to be, or hold a key while you talk. The [key](#keyboard-shortcuts) also works while you're in a game.
 
-**Noise.** Everything around your voice is removed: keyboards, fans, dogs, traffic, and music too. If you want the others to hear it, press the button next to the microphone, and press it again when you're done. **Settings → Voice** has four levels, from keeping everything to removing everything. The strongest one adds 40 ms of delay compared to the one before it, and uses about a tenth of one processor core. If your computer is too slow for it, LANlah uses the level before and tells you.
+**Noise.** Everything around your voice is removed: keyboards, fans, dogs, traffic, and music too. If you want the others to hear it, press the button next to the headphones, and press it again when you're done. Its small arrow and **Settings → Voice** have four levels, from keeping everything to removing everything. The strongest one adds 40 ms of delay compared to the one before it, and uses about a tenth of one processor core. If your computer is too slow for it, LANlah uses the level before and tells you.
 
 **Weak connections.** If someone's connection is weak, they get a lighter version of your voice, or a very light one if that's still too much, so that it arrives in time. Everyone else still hears full quality. After a while, LANlah tries the better version again. You can see what each person gets, and why, in the details of their [connection](#connection-quality). If you turn off **Automatic quality**, everyone gets the quality you chose, however it arrives.
 
@@ -132,14 +136,16 @@ In a call, everyone can share a screen or a window, and several people can do it
 |---|---|
 | Good for | **Automatic** keeps text sharp and switches over when everything moves, as in a game. **Text** and **Movement** make it stay with one of them |
 | Height at most | 1080 is enough for most things. A larger number shows more detail and uses more of the network |
-| Pictures per second at most | 60 for games, 30 is enough for everything else |
+| Pictures per second at most | 30 is enough for almost everything. Choose 60 for fast games |
 | With its sound | The others hear the program in the window, or your whole computer if you share a screen. They don't hear their own voices come back |
+
+You can also change all of this while you're sharing, without opening the settings: right-click the button, or press the small arrow next to it.
 
 Everyone gets the size you've chosen here, as long as their connection can handle it. If someone has a slower connection, they get fewer or lighter pictures, and the others don't notice. Voice always goes first.
 
-While you share, your letter is violet, and a small circle next to it counts who's watching. Press the circle for all the details, or your letter to share something else or to change the quality. To stop sharing, press the same button in the row above your name. Nothing leaves your computer until the first person starts watching.
+While you share, your letter is purple, and a small circle next to it counts who's watching. Press the circle to see who that is, or your letter to share something else or to change the quality. To stop sharing, press the same button in the row above your name. For everything about the picture, right-click your letter and choose **Screen sharing details**. Nothing leaves your computer until the first person starts watching.
 
-**To watch,** press the letter of the person who's sharing. It's violet. The picture is lowered from the line, and the small circle next to the letter tells you all about it.
+**To watch,** press the letter of the person who's sharing. It's purple. The picture is lowered from the line, and the small circle next to the letter tells you who else is watching.
 
 - Drag the bar at its lower edge to make it larger or smaller. That changes nothing for the person sharing or for the others. Push it all the way up to stop watching.
 - Move the pointer over the picture for everything else: sound, connection details, a separate window and full screen. A double click also goes full screen, and Escape leaves it.
@@ -246,7 +252,7 @@ If you've put a file of your own into such a folder and then download one with t
 
 **Small files** belong to everyone in the conversation. They download by themselves, LANlah keeps them, and anyone who comes back later gets them from whoever has them. They can use up to 5 GB. When that's full, the files that nobody has opened for the longest time are deleted first, and files in pinned messages last.
 
-**Large files,** from 100 MB, are only sent once, to the people who are online. That way nobody has to store everyone else's films. They go to your downloads folder when you press **Download**. People who weren't there can see what was sent and by whom, but they can't download it. They can ask the sender for it, who then decides.
+**Large files,** from 100 MB, are only sent once, to the people who are online. That way nobody has to store everyone else's films. They go to your downloads folder when you press **Download**. People who weren't there can see what was sent and by whom, but they can't download it. They can ask the sender for it, who then decides. Everyone can [watch videos](#videos), though.
 
 Your own large files stay where they are, so don't move them until the others have them. Below the file you can see who has it and who can still get it.
 
@@ -266,6 +272,29 @@ Pictures appear in the conversation as soon as they arrive, and animated ones pl
 
 Turn the mouse wheel to zoom, and drag the picture to see another part of it. The arrow keys go to the next one, and Escape goes back. The buttons at the bottom copy the picture, save it somewhere else, or show it in its folder. You can also save a JPEG XL as PNG, for programs that can't open it yet.
 
+## Videos
+
+Videos play right in the conversation. They come straight from the people who have them while you watch, so you don't have to download anything, however large they are:
+
+![A video in a conversation. The pointer is on its line, and a small picture shows that moment](pictures/video.png)
+
+- **Press it** to play or to pause. Press twice to fill the screen, or give it a window of its own.
+- **The line below it is its time.** Point at it to see what happens there, and press or drag to go there. The part that's already on your computer is a little stronger.
+- **Press Download** if you want to keep it. What you've only watched is deleted after a day, or when everything you've watched takes more than 2 GB. You can change that in **Settings → Files**.
+- **Right-click it** to change the volume, up to 200 %, or to choose another sound track.
+- **You can watch large videos too,** even if you weren't there when they were sent. Someone who has them just needs to be online.
+- **Everyone helps.** If several people have a video, or only parts of it, it comes from all of them at once, and the time says from how many. So it starts sooner, and goes on when the sender leaves. Every part is checked, so nobody can slip you another video.
+
+**To send only a part of a video,** press the scissors next to it before you send it, or press the paper clip and choose **Part of a video**:
+
+![A page with a video and all of it in small. The line rises around the part that was chosen](pictures/cut.png)
+
+Drag the two ends of the line. The large picture always shows where the part begins or ends. In a long video, hold an end still for a moment and everything around it comes closer. The mouse wheel does the same. Nothing is encoded again, so it only takes a moment and looks exactly like the original, but the part can only begin at certain places. Marks below the line show where they are. The others only get this part, and can't see or download the rest.
+
+If a video fills the screen or has its own window, Space pauses it, the arrow keys go five seconds back or forward, F changes between the window and the whole screen, and M turns the sound off.
+
+LANlah plays MP4, MKV, WebM, MOV, AVI, WMV, FLV, MPEG and TS, with H.264, HEVC, AV1, VP9 and most older codecs in them. Videos in HDR, which many phones record, look right on every screen. If LANlah can't play one, download it and open it with another program.
+
 ## Groups
 
 Press the plus sign, choose **New group**, give it a name, choose what kind of group it is, and pick the people. A group can have up to 100 members. New members can read what was written before they joined.
@@ -278,6 +307,8 @@ Press the plus sign, choose **New group**, give it a name, choose what kind of g
 | **News** | Only you write, and everyone else reads |
 
 That's just the start. You can change what a group allows later, for everyone or for one person.
+
+When you leave a group, it stays in your list so that you can still read it. To get rid of it, right-click it and choose **Remove group**.
 
 You see the names of everyone in your groups, even of people you've never been connected to. Friends pass the names on, and nobody can change them on the way, because everyone signs their own.
 
@@ -321,7 +352,7 @@ People with a version older than 0.8 don't know about roles. They still see thei
 
 ## Votes
 
-Some things affect the whole group: how long messages are kept, how much space small files get, and from which size a file is only sent once. Nobody decides that alone, not even the person who started the group.
+Some things affect the whole group: how long messages are kept, whether the last ones always stay, how much space small files get, and from which size a file is only sent once. Nobody decides that alone, not even the person who started the group.
 
 **To propose something,** press the name of the group, then **Keep messages** or **Files**, and choose what you want to propose. Everyone finds the vote in the conversation:
 
@@ -447,7 +478,7 @@ lanlah follow messages voice               # everything that happens, as JSON
 
 ## Running in the background
 
-**When you close the window,** messages, calls and files keep going. The icon next to the clock, or in the menu bar on macOS, lights up when there's something new and swings while you're in a call. Press it to get the window back, just as you left it. Starting LANlah again does the same.
+**When you close the window,** messages, calls and files keep going. The icon next to the clock, or in the menu bar on macOS, lights up when there's something new. During a call, it shows how things are: its line swings, and turns green while the others hear you. The dot on the line is hollow while you're muted, and the line lies still when you've turned the sound off. The menu bar of macOS has no colours, so the line swings further there instead. Press the icon to get the window back, just as you left it. Starting LANlah again does the same.
 
 The menu of the icon has everything that doesn't need a window: answer a call, mute your microphone, leave a call, set your status, and **Quit LANlah**, which really closes it. If closing the window should always do that, choose it in **Settings → Startup and window**.
 
@@ -485,6 +516,7 @@ On Linux with Wayland, only the desktop may listen for keys, so it asks you whic
 | Ctrl+Shift+E | Use the whole window for writing, or go back to the conversation |
 | Ctrl+V with a copied picture | Add it to your next message |
 | Left and right in a picture | Previous or next picture |
+| Space, left and right, F, M in a large video | Pause, five seconds back or forward, fill the screen, sound on or off |
 
 The shortcuts for bold text, lists and so on are [above](#writing-messages). On a Mac, use Command instead of Ctrl. To write, just start typing. You don't have to click into the text field first.
 
@@ -498,7 +530,7 @@ LANlah looks simple, but everything technical is one press away:
 |---|---|---|
 | A message | Right-click it, **Details** | Its place in the chain, when it was written and when it arrived, who passed it on, what it builds on, its size, fingerprint and signature |
 | A call | Press [the small curve](#connection-quality), then a person | Formats, bits per second, how much is held back, lost and filled in, and how much work the noise removal takes |
-| A shared screen | Move the pointer over it and press the gauge, or press the circle next to the letter of the person sharing. For your own, press the circle next to your letter | The format, what encodes and decodes it, size, pictures per second, speed, delay, how often something was missing, how many pictures didn't fit, and [who passes it on](#sharing-your-screen) |
+| A shared screen | Move the pointer over it and press the gauge, or right-click the letter of the person sharing and choose **Screen sharing details**. That works for your own screen too | The format, what encodes and decodes it, size, pictures per second, speed, delay, how often something was missing, how many pictures didn't fit, and [who passes it on](#sharing-your-screen) |
 | A file | [The small arrow](#sending-files) behind its size | Who has which parts, what's moving right now, and how fast |
 | A vote | The small arrow below it | Who voted, and when |
 | Messages you missed | Press the line while it grows | What comes from whom |
@@ -510,7 +542,7 @@ If you want to see all of this right away, turn on **Always show technical detai
 
 **You.** Your name, a line about yourself, and your ID, which lets others be sure that it's you. This is also where you [move to another computer](#moving-to-another-computer).
 
-**Look.** Language, light or dark, the background, which can also be pure black for OLED screens, the colour of the line, the size of everything, the time format, whether things move, and whether one line draws the window when LANlah starts. Any key or click skips that. On Windows, you can also choose whether you see the logo until the window is ready.
+**Look.** Language, light or dark, the background, which can also be pure black for OLED screens, the colour of the line, in which everyone else sees your letter, the size of everything, the time format, whether things move, and whether one line draws the window when LANlah starts. Any key or click skips that. On Windows, you can also choose whether you see the logo until the window is ready.
 
 **Chat.** What Enter does, whether others see that you've read something or are typing, and whether the formatting buttons are shown.
 
@@ -524,7 +556,7 @@ If you want to see all of this right away, turn on **Always show technical detai
 
 **Shortcuts.** The ones that work in any program, and a list of all the others. [More above](#keyboard-shortcuts).
 
-**Graphics.** Which graphics card draws the window. Laptops usually have two: the integrated one saves battery, and the dedicated one is fast. Chat doesn't need much, so the automatic choice saves battery. If the window flickers or stays black, try another graphics interface.
+**Graphics.** Which graphics card draws the window. Laptops usually have two: the integrated one saves battery, and the dedicated one is fast. Chat doesn't need much, so the automatic choice saves battery. If the window flickers or stays black, try another graphics interface. The card can also play your videos, which saves power. Turn that off if they look wrong.
 
 **Network.** Which networks are used, addresses to look for, how much your computer may upload per second, and ports. The upload limit covers screens and files together, on every network, and voice is never held back. Everyone has to use the same discovery port to find each other. This is also where you choose whether LANlah uses the others' clocks when yours is [wrong](#wrong-clocks).
 
@@ -540,7 +572,7 @@ If you want to see all of this right away, turn on **Always show technical detai
 
 Everything is on your computer and on those of the people you talk to, and nowhere else. **Settings → Storage** shows how much space it uses, and opens the folder.
 
-**It doesn't grow forever.** Messages are kept for a year. After that they're deleted bit by bit, the oldest ones first. Three things stay: pinned messages, who is in a group, and what the group has agreed on. A short message takes about 360 bytes, so ten thousand of them need less space than a single song.
+**It doesn't grow forever.** Messages are kept for a year. After that they're deleted bit by bit, the oldest ones first. The newest 200 of every chat always stay, however old they are, so a chat with an old friend is never empty. Three more things stay: pinned messages, who is in a group, and what the group has agreed on. A short message takes about 360 bytes, so ten thousand of them need less space than a single song.
 
 You decide how long:
 
@@ -549,6 +581,9 @@ You decide how long:
 | **Settings → Storage → Keep messages** | All conversations. **As agreed** means what a group has decided, and a year if it hasn't |
 | Press a conversation below that, or **Keep messages** in its details | Only this conversation. This counts more than everything else |
 | **Propose a rule** in the same menu | The whole group, [if it agrees](#votes) |
+| **Settings → Storage → Always keep the last messages of a chat** | All conversations. Without it, only the age counts, and a quiet chat can be empty one day |
+
+The first screen, where you enter your name, asks how long as well. And at the top of a chat, you see after how long older messages were deleted.
 
 If you choose a shorter time and something would be deleted, LANlah asks first. The others keep what you delete this way, but you won't get it back from them: LANlah only asks for messages it's supposed to keep.
 
@@ -556,7 +591,7 @@ If you choose a shorter time and something would be deleted, LANlah asks first. 
 
 **To export** a conversation, right-click it in the list and choose **Save as a file**. A web page is best for reading and printing, Markdown for editing, and JSON for programs. Pictures and other small files are in a folder next to it. Anyone can open these files without LANlah, so think about who you give them to.
 
-**Files** have [a limit of their own](#sending-files). A file is deleted together with the last message it belongs to, except for the ones in your downloads folder, which are yours. **Delete small files** deletes everything that LANlah has stored by itself. As long as someone else still has a file, you can download it again.
+**Files** have [a limit of their own](#sending-files), so an old message can still be there when its file is gone. It says so then. And a file is deleted together with the last message it belongs to, except for the ones in your downloads folder, which are yours. **Delete small files** deletes everything that LANlah has stored by itself. As long as someone else still has a file, you can download it again.
 
 If your computer's clock jumps ahead by more than a week, nothing is deleted until it has been like that for two days, or until the clocks of others say the same. So changing the clock for a game doesn't cost you any messages.
 

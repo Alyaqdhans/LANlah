@@ -56,6 +56,8 @@ struct Source {
     rotation: DXGI_MODE_ROTATION,
     /// The size before it is turned.
     size: Size,
+    /// Whether its last picture was not given back yet.
+    is_held: bool,
 }
 
 /// Our own copy of what the screen shows.
@@ -215,6 +217,14 @@ impl Screen {
 }
 
 impl Source {
+    /// Gives the last picture back to the system, unless it has it already.
+    fn give_back(&mut self) {
+        if std::mem::take(&mut self.is_held) {
+            // SAFETY: A plain call. If it fails, the next one does as well.
+            let _ = unsafe { self.duplication.ReleaseFrame() };
+        }
+    }
+
     /// Returns nothing while the system hides the screen: when it is locked, and
     /// when it asks for a password.
     fn open(gpu: &Gpu, output: &IDXGIOutput5) -> Result<Option<Self>, VideoError> {
@@ -234,6 +244,7 @@ impl Source {
                     duplication,
                     rotation: description.Rotation,
                     size: Size::new(mode.Width, mode.Height),
+                    is_held: false,
                 }))
             }
             Err(error) => match error.code() {
@@ -298,7 +309,7 @@ impl Capture for Screen {
         if std::mem::take(&mut self.is_retouched) {
             return Ok(true);
         }
-        let Some(source) = self.source.take() else {
+        let Some(mut source) = self.source.take() else {
             match self.reopen() {
                 Ok(()) if self.source.is_some() => self.failures = 0,
                 // Whoever watches keeps the last picture in the meantime.
@@ -312,6 +323,7 @@ impl Capture for Screen {
             }
             return Ok(false);
         };
+        source.give_back();
         let (mut info, mut resource) = (DXGI_OUTDUPL_FRAME_INFO::default(), None);
         // SAFETY: Both pointers lead to variables that outlive the call.
         let result = unsafe {
@@ -321,7 +333,7 @@ impl Capture for Screen {
                 .AcquireNextFrame(patience, &raw mut info, &raw mut resource)
         };
         match result {
-            Ok(()) => {}
+            Ok(()) => source.is_held = true,
             Err(error) if error.code() == DXGI_ERROR_WAIT_TIMEOUT => {
                 self.source = Some(source);
                 return Ok(false);
@@ -336,10 +348,14 @@ impl Capture for Screen {
             .ok_or_else(|| VideoError::Broken("there is no picture".to_owned()))
             .and_then(|resource| Ok(resource.cast::<ID3D11Texture2D>()?));
         let result = texture.and_then(|texture| self.take(&source, &info, &texture));
-        // SAFETY: A plain call. If it fails, the next one does as well.
-        let _ = unsafe { source.duplication.ReleaseFrame() };
         self.source = Some(source);
         result
+    }
+
+    fn finish(&mut self) {
+        if let Some(source) = &mut self.source {
+            source.give_back();
+        }
     }
 
     fn adapt(&mut self, fidelity: &Fidelity) {

@@ -37,8 +37,7 @@ pub(super) fn say(app: &App, phrase: Phrase, (a, b): Pair) -> String {
 
 /// Through whom somebody is reached, if they are not in the same network.
 pub(super) fn through(app: &App, peer: PeerId) -> Option<String> {
-    let connection = app.people.get(&peer)?.connection.as_ref()?;
-    let name = app.name(connection.through?);
+    let name = app.name(app.connection_of(peer)?.through?);
     Some(i18n::tell(app.ui.lang, Phrase::Through, &name, ""))
 }
 

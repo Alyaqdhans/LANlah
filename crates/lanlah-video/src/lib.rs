@@ -21,6 +21,7 @@ mod purse;
 #[cfg(any(windows, target_os = "linux", test))]
 mod ration;
 mod scenery;
+mod still;
 mod studio;
 #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
 mod units;
@@ -40,5 +41,6 @@ pub use format::{Format, Formats};
 pub use making::{Maker, Making, Makings};
 pub use picture::{Colours, Pixels, Planes, Size};
 pub use scenery::{Label, Scene, Scenery};
+pub use still::{decode_still, encode_still};
 pub use studio::{LAYERS, Order, Shot, Studio, StudioEvent};
 pub use viewer::{Arrival, Figures, Remains, Viewer, ViewerEvent};

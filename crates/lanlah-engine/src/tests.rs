@@ -19,6 +19,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use lanlah_wire::clock::Clock;
+use lanlah_wire::control::{Availability, Presence};
 use lanlah_wire::id::{ConversationId, PeerId};
 use lanlah_wire::op::{Body, Timestamp};
 use lanlah_wire::order::GroupKind;
@@ -27,7 +28,7 @@ use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::error::TryRecvError;
 
-use crate::settings::{Activation, Noise};
+use crate::settings::{Activation, Noise, Wire};
 use crate::{Command, Content, Conversation, Engine, Entry, Event, FileDetails, Hardware, Inside};
 use crate::{Kind, Label, Notice, Part, Paths, PeerPreferences, Person, Scene, Scenery, Settings};
 use crate::{Shows, Size, Surroundings, Target, Viewer, Voices};
@@ -63,7 +64,7 @@ impl Wait {
     }
 }
 
-/// Hands everything on, but later.
+/// Hands everything on, but so much later.
 pub(super) fn later<T: Send + 'static>(
     mut news: mpsc::UnboundedReceiver<T>,
     lag: Duration,
@@ -72,10 +73,19 @@ pub(super) fn later<T: Send + 'static>(
     if lag.is_zero() {
         return news;
     }
-    let (sender, receiver) = mpsc::unbounded_channel();
+    // Nobody waits longer because somebody else came before them.
+    let (queue, mut waiting) = mpsc::unbounded_channel();
     runtime.spawn(async move {
         while let Some(one) = news.recv().await {
-            tokio::time::sleep(lag).await;
+            if queue.send((Instant::now() + lag, one)).is_err() {
+                break;
+            }
+        }
+    });
+    let (sender, receiver) = mpsc::unbounded_channel();
+    runtime.spawn(async move {
+        while let Some((due, one)) = waiting.recv().await {
+            tokio::time::sleep_until(due.into()).await;
             if sender.send(one).is_err() {
                 break;
             }
@@ -411,6 +421,107 @@ fn messages_written_offline_arrive_later() {
         _ => None,
     });
     assert_eq!(read, (chat, bob.me, history[1].place));
+}
+
+#[test]
+fn nobody_hears_when_somebody_leaves_who_hides() {
+    let (mut anna, bob) = (Client::new("Anna"), Client::new("Bob"));
+    anna.meet(&bob);
+    let (peer, met) = (bob.me, anna.online(bob.me).last_seen);
+    bob.send(Command::SetPresence(Presence {
+        availability: Availability::Hidden,
+        note: String::new(),
+    }));
+    let hidden = anna.wait("somebody hiding", |event| match event {
+        Event::Person(person) if person.id == peer && person.availability().is_none() => {
+            Some(*person)
+        }
+        _ => None,
+    });
+    assert!(hidden.connection.is_some() && hidden.last_seen > met);
+    std::thread::sleep(Duration::from_millis(20));
+    drop(bob);
+    let gone = anna.wait("somebody leaving", |event| match event {
+        Event::Person(person) if person.id == peer && person.connection.is_none() => Some(*person),
+        _ => None,
+    });
+    assert_eq!(gone.last_seen, hidden.last_seen);
+}
+
+#[test]
+fn whoever_is_removed_from_the_list_comes_back_by_themselves() {
+    let (mut anna, bob) = (Client::new("Anna"), Client::new("Bob"));
+    anna.meet(&bob);
+    anna.online(bob.me);
+    let peer = bob.me;
+    let show = |availability| {
+        bob.send(Command::SetPresence(Presence {
+            availability,
+            note: String::new(),
+        }));
+    };
+    let change = |client: &mut Client, accept: fn(&Person) -> bool| {
+        client.wait("somebody changing", |event| match event {
+            Event::Person(person) if person.id == peer && accept(&person) => Some(*person),
+            _ => None,
+        })
+    };
+    // Whoever is there cannot be removed, and somebody who only seems to be away does not find out.
+    anna.send(Command::Forget(peer));
+    show(Availability::Hidden);
+    let hidden = change(&mut anna, |person| person.availability().is_none());
+    assert!(!hidden.preferences.removed);
+    anna.send(Command::Forget(peer));
+    change(&mut anna, |person| person.preferences.removed);
+    show(Availability::Online);
+    let back = change(&mut anna, |person| person.availability().is_some());
+    assert!(!back.preferences.removed);
+
+    // Nothing is left of somebody who has never written anything.
+    let again = bob.reborn();
+    drop(bob);
+    change(&mut anna, |person| person.connection.is_none());
+    anna.send(Command::Forget(peer));
+    anna.wait("somebody being forgotten", |event| match event {
+        Event::Forgotten(who) if who == peer => Some(()),
+        _ => None,
+    });
+    anna.meet(&again);
+    assert_eq!(anna.online(peer).name(), "Bob");
+}
+
+#[test]
+fn everybody_sees_which_colour_somebody_has_chosen() {
+    let mut anna = Client::new("Anna");
+    let mut bob = Client::with("Bob", |settings| settings.appearance.wire = Wire::Jade);
+    let mut old = Client::saying("Old", "1.0.3", |_settings| {});
+    anna.meet(&bob);
+    let peer = bob.me;
+    let shows = |client: &mut Client, wire: Wire| {
+        client.wait("a colour", |event| match event {
+            Event::Person(person) if person.id == peer && person.wire == Some(wire) => Some(()),
+            _ => None,
+        });
+    };
+    shows(&mut anna, Wire::Jade);
+    bob.settings.appearance.wire = Wire::Clay;
+    bob.send(Command::Configure(Box::new(bob.settings.clone())));
+    shows(&mut anna, Wire::Clay);
+    // It is still known when nobody is there who could say so.
+    drop(bob);
+    let anna = anna.restart();
+    let known = anna.people.iter().find(|person| person.id == peer);
+    assert_eq!(known.unwrap().wire, Some(Wire::Clay));
+
+    // Nobody tells earlier versions about it. They would not understand that.
+    anna.meet(&old);
+    let friend = anna.me;
+    old.online(friend);
+    anna.send(Command::OpenDirect(old.me));
+    std::thread::sleep(Duration::from_millis(300));
+    while let Ok(event) = old.event() {
+        assert!(!matches!(event, Event::Person(person) if person.wire.is_some()));
+    }
 }
 
 #[test]
@@ -1017,6 +1128,38 @@ fn everybody_in_a_voice_can_watch_a_show() {
 }
 
 #[test]
+fn everybody_hears_who_watches() {
+    let (anna, mut bob, mut carol, _) = meeting();
+    let host = anna.me;
+    let by = |mut peers: Vec<PeerId>| {
+        peers.sort_unstable();
+        move |shows: &Shows| shows.watchers == [(host, peers.clone())]
+    };
+    anna.send(Command::StartShow(DUNES));
+    // Nobody is something that one can know as well.
+    bob.shows(by(vec![]));
+    carol.shows(by(vec![]));
+    bob.watch(host, 180);
+    carol.shows(by(vec![bob.me]));
+    carol.watch(host, 180);
+    bob.shows(by(vec![bob.me, carol.me]));
+    carol.shows(by(vec![bob.me, carol.me]));
+    bob.send(Command::LeaveShow(host));
+    carol.shows(by(vec![carol.me]));
+    // Also when nobody is left.
+    carol.send(Command::LeaveShow(host));
+    bob.shows(by(vec![]));
+
+    // Whoever watches does not belong to the next show, and nothing stays of one that is over.
+    bob.watch(host, 180);
+    carol.shows(by(vec![bob.me]));
+    anna.send(Command::EndShow);
+    carol.shows(|shows| shows.others.is_empty() && shows.watchers.is_empty());
+    anna.send(Command::StartShow(DUNES));
+    carol.shows(by(vec![]));
+}
+
+#[test]
 fn what_nobody_can_see_is_only_heard() {
     let (mut anna, mut bob, mut carol, _) = meeting();
     anna.send(Command::StartShow(DUNES));
@@ -1157,7 +1300,8 @@ fn a_show_survives_a_new_connection() {
     again.meet(&anna);
     again.online(anna.me);
     drop(bob);
-    again.shows(|shows| shows.others.len() == 1);
+    // They also hear who watches.
+    again.shows(|shows| shows.others.len() == 1 && shows.watchers.len() == 1);
     // Nobody can watch from outside.
     again.send(Command::WatchShow(anna.me, Size::new(320, 180)));
     again.send(Command::JoinVoice(chat));

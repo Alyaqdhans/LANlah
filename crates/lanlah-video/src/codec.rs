@@ -62,8 +62,8 @@ pub(crate) struct Recipe {
     pub(crate) most: u32,
     pub(crate) content: Content,
     pub(crate) by: EncodedBy,
-    /// Whether every second picture should be one on which no other builds. Graphics adapters
-    /// always do that if they can.
+    /// Whether every second picture should be one on which no other builds. Then whoever has less
+    /// room than others can do without those, but everybody needs a few more bits.
     pub(crate) has_spares: bool,
     /// So much later may a picture arrive without anybody noticing.
     pub(crate) patience: Duration,

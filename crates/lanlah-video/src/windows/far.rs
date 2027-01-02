@@ -1,9 +1,11 @@
 //! Encoding on a card that is not the first one of the computer.
 //!
 //! In a laptop, the small adapter in the processor mostly comes first. The encoder that NVIDIA
-//! brings along for Windows refuses to work then, although the card could do it. Through Vulkan
-//! it does. If that does not work either, everything goes on as usual.
+//! brings along for Windows refuses to work then, although the card could do it. Through the
+//! interface of NVIDIA itself it does, and through Vulkan as well, which is slower. If none of that
+//! works, everything goes on as usual.
 
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,78 +21,80 @@ const NVIDIA: u32 = 0x10de;
 
 /// Encodes on the better card as long as that works.
 pub(crate) struct Far {
-    far: Option<vulkan::Encoder>,
-    near: Encoder,
+    /// Everything that may work, the best way first. There always is one.
+    ways: VecDeque<Box<dyn Encode>>,
 }
 
 /// Makes an encoder like that if there is a better card, or the usual one.
 pub(crate) fn encoder(recipe: Recipe, formats: Formats, outlet: Outlet) -> Box<dyn Encode> {
     let better = encoder::better_card().filter(|card| card.vendor == NVIDIA);
-    let near = Encoder::new(recipe, formats, Arc::clone(&outlet));
+    let usual = Box::new(Encoder::new(recipe, formats, Arc::clone(&outlet)));
     let Some(card) = better else {
-        return Box::new(near);
+        return usual;
     };
     card::aim(card);
-    let far = Some(vulkan::Encoder::new(recipe, formats, outlet));
-    Box::new(Far { far, near })
+    let own = Encoder::own(recipe, formats, Arc::clone(&outlet));
+    let vulkan = vulkan::Encoder::new(recipe, formats, outlet);
+    let ways: [Box<dyn Encode>; 3] = [Box::new(own), Box::new(vulkan), usual];
+    Box::new(Far { ways: ways.into() })
 }
 
 impl Far {
     fn now(&self) -> &dyn Encode {
-        match &self.far {
-            Some(far) => far,
-            None => &self.near,
+        &*self.ways[0]
+    }
+
+    /// Lets the first way that can do it do some work, and goes on without all those before it.
+    /// The work hears whether it is another way than before.
+    fn attempt<T>(
+        &mut self,
+        mut work: impl FnMut(&mut dyn Encode, bool) -> Result<T, VideoError>,
+    ) -> Result<T, VideoError> {
+        let mut is_new = false;
+        loop {
+            match work(&mut *self.ways[0], is_new) {
+                Err(error) if self.ways.len() > 1 => {
+                    tracing::info!(%error, "the better card has to encode another way");
+                    self.ways.pop_front();
+                    is_new = true;
+                }
+                result => return result,
+            }
         }
     }
 
-    /// Asks the better card, or goes on without it from now on.
-    fn attempt<T>(
+    /// Tells all of them something. Only the first one answers.
+    fn tell<T>(
         &mut self,
-        mut work: impl FnMut(&mut dyn Encode) -> Result<T, VideoError>,
+        mut say: impl FnMut(&mut dyn Encode) -> Result<T, VideoError>,
     ) -> Result<T, VideoError> {
-        if let Some(far) = &mut self.far {
-            match work(far) {
-                Ok(done) => return Ok(done),
-                Err(error) => {
-                    tracing::info!(%error, "the better card does not encode");
-                    self.far = None;
-                }
-            }
+        let (first, others) = self.ways.make_contiguous().split_at_mut(1);
+        for other in others {
+            say(&mut **other)?;
         }
-        work(&mut self.near)
+        say(&mut *first[0])
     }
 }
 
 impl Encode for Far {
     fn is_ready(&mut self, image: Image<'_>, time: u64) -> Result<bool, VideoError> {
-        self.attempt(|encoder| encoder.is_ready(image, time))
+        self.attempt(|encoder, _| encoder.is_ready(image, time))
     }
 
     fn encode(&mut self, image: Image<'_>, time: u64, wish: Base) -> Result<bool, VideoError> {
-        // Whoever comes later has nothing that a picture could build on.
-        let had_far = self.far.is_some();
-        if let Some(far) = &mut self.far {
-            match far.encode(image, time, wish) {
-                Ok(taken) => return Ok(taken),
-                Err(error) => {
-                    tracing::info!(%error, "the better card does not encode any more");
-                    self.far = None;
-                }
-            }
-        }
-        let wish = if had_far { Base::Nothing } else { wish };
-        self.near.encode(image, time, wish)
+        self.attempt(|encoder, is_new| {
+            // Whoever comes later has nothing that a picture could build on.
+            let wish = if is_new { Base::Nothing } else { wish };
+            encoder.encode(image, time, wish)
+        })
     }
 
     fn adapt(&mut self, recipe: Recipe) -> Result<bool, VideoError> {
-        let near = self.near.adapt(recipe)?;
-        self.far.as_mut().map_or(Ok(near), |far| far.adapt(recipe))
+        self.tell(|encoder| encoder.adapt(recipe))
     }
 
     fn set_budget(&mut self, bits: u32, rate: f32) -> Result<(), VideoError> {
-        self.near.set_budget(bits, rate)?;
-        let far = self.far.as_mut();
-        far.map_or(Ok(()), |far| far.set_budget(bits, rate))
+        self.tell(|encoder| encoder.set_budget(bits, rate))
     }
 
     fn demand(&self) -> Option<f64> {

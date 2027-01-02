@@ -194,6 +194,7 @@ fn a_copy_knows_nothing_about_the_other_computer() {
         size: 3,
         media: lanlah_wire::op::Media::File,
         is_once: false,
+        film: None,
     };
     let message = Message {
         attachments: vec![file.clone()],

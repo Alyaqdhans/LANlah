@@ -157,12 +157,6 @@ impl Client {
     }
 }
 
-/// How many bytes of files have come from somebody.
-fn received(person: &Person) -> u64 {
-    let past = person.connection.as_ref().unwrap().record.read();
-    past.seconds.iter().map(|second| second.down.files).sum()
-}
-
 #[test]
 fn single_files_can_be_picked_and_handed_on() {
     let ([mut alice, mut bob, mut carol], chat) = people(["Alice", "Bob", "Carol"], |_, _| ());

@@ -11,7 +11,7 @@ use std::time::Duration;
 
 pub use lanlah_keys::{Chord, Key, Modifiers};
 use lanlah_net::{CONNECTION_PORT, DISCOVERY_PORT};
-use lanlah_store::Keep;
+use lanlah_store::{Keep, Wishes};
 use lanlah_video::Fidelity;
 use lanlah_wire::card::{BadPluginId, PluginId, is_plugin_name};
 pub use lanlah_wire::control::Style;
@@ -159,20 +159,56 @@ pub enum Wire {
     Jade,
     /// Red, with some blue.
     Rose,
+    /// Between green and blue.
+    Turquoise,
+    /// A light blue.
+    Sky,
+    /// Between yellow and green.
+    Olive,
+    /// Brown, with some red.
+    Clay,
     /// The one that belongs to [`Appearance::colours`].
     Added,
 }
 
 impl Wire {
     /// All of our own colours, in the order they are offered.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 10] = [
         Self::Copper,
-        Self::Silver,
         Self::Brass,
-        Self::Cobalt,
+        Self::Olive,
         Self::Jade,
+        Self::Turquoise,
+        Self::Sky,
+        Self::Cobalt,
         Self::Rose,
+        Self::Clay,
+        Self::Silver,
     ];
+
+    /// What others are told about it. Colours that somebody has made are only known to those who
+    /// have them, so that counts as the usual one.
+    #[must_use]
+    pub const fn number(self) -> u8 {
+        match self {
+            Self::Copper | Self::Added => 0,
+            Self::Silver => 1,
+            Self::Brass => 2,
+            Self::Cobalt => 3,
+            Self::Jade => 4,
+            Self::Rose => 5,
+            Self::Turquoise => 6,
+            Self::Sky => 7,
+            Self::Olive => 8,
+            Self::Clay => 9,
+        }
+    }
+
+    /// The colour with a number, unless it comes from a later version.
+    #[must_use]
+    pub fn from_number(number: u8) -> Option<Self> {
+        Self::ALL.into_iter().find(|wire| wire.number() == number)
+    }
 }
 
 /// Language of the interface.
@@ -451,6 +487,11 @@ pub struct Files {
     pub large: u32,
     /// Which files are fetched without asking. Large ones are not among them.
     pub fetch: Fetch,
+    /// Whether films are among them. Otherwise, they come while they are watched.
+    pub fetch_films: bool,
+    /// Mebibytes that may be left of films that were only watched. Nothing of that stays for longer
+    /// than a day.
+    pub film_room: u32,
     /// Whether large files are fetched without asking as well.
     pub fetch_large: bool,
     /// Mebibytes that large files may take. Beyond that, LANlah asks.
@@ -474,6 +515,8 @@ impl Files {
     pub const ROOMS: [u32; 6] = [1 << 10, 2 << 10, 5 << 10, 10 << 10, 20 << 10, 50 << 10];
     /// Limits that are offered for large files, in mebibytes.
     pub const LARGE_ROOMS: [u32; 6] = [10 << 10, 25 << 10, 50 << 10, 100 << 10, 250 << 10, 1 << 20];
+    /// Limits that are offered for films that were only watched, in mebibytes.
+    pub const FILM_ROOMS: [u32; 6] = [512, 1 << 10, 2 << 10, 5 << 10, 10 << 10, 25 << 10];
     /// Sizes that are offered from which on a file is large, in mebibytes.
     pub const LARGE: [u32; 6] = [10, 25, 50, 100, 250, 500];
     /// Speeds that are offered, in megabits per second.
@@ -491,6 +534,8 @@ impl Default for Files {
             room: 5 << 10,
             large: 100,
             fetch: Fetch::default(),
+            fetch_films: false,
+            film_room: 2 << 10,
             fetch_large: false,
             large_room: 50 << 10,
             folder: None,
@@ -504,13 +549,30 @@ impl Default for Files {
 }
 
 /// What is kept on this computer.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Storage {
     /// For how long messages are kept, whatever others want. Without this, groups decide
     /// for themselves, and everything else is kept for a year.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub keep: Option<Keep>,
+    /// Whether the [last messages](lanlah_store::LAST) of a conversation stay, however old they
+    /// are. Groups can still decide that they do not.
+    pub keep_last: bool,
+}
+
+impl Default for Storage {
+    fn default() -> Self {
+        let Wishes { keep, keep_last } = Wishes::default();
+        Self { keep, keep_last }
+    }
+}
+
+impl Storage {
+    pub(crate) const fn to_wishes(self) -> Wishes {
+        let Self { keep, keep_last } = self;
+        Wishes { keep, keep_last }
+    }
 }
 
 /// Which noise is removed from the own voice.
@@ -836,7 +898,8 @@ impl Default for Show {
         Self {
             focus: Focus::default(),
             height: 1080,
-            rate: 60,
+            // That is enough for everything but fast games.
+            rate: 30,
             bitrate: 0,
             encoded_by: EncodedBy::default(),
             style: Style::default(),
@@ -888,6 +951,8 @@ pub struct Graphics {
     pub backend: Backend,
     /// Wait for the screen before showing a new picture.
     pub vsync: bool,
+    /// Whether a graphics card decodes films, if it can.
+    pub films: bool,
 }
 
 impl Default for Graphics {
@@ -896,6 +961,8 @@ impl Default for Graphics {
             adapter: None,
             backend: Backend::default(),
             vsync: true,
+            // Nobody has tried that with enough drivers for Linux yet.
+            films: !cfg!(target_os = "linux"),
         }
     }
 }
@@ -1123,6 +1190,7 @@ mod tests {
         settings.show.focus = Focus::Text;
         settings.network.ignored.insert("VMware".to_owned());
         settings.storage.keep = Some(Keep::Days(90));
+        settings.storage.keep_last = false;
         settings.notices.wording = Wording::Sender;
         settings.desktop.stays = Some(false);
         settings.versions.checks = false;
@@ -1153,6 +1221,16 @@ mod tests {
             Settings::from_toml("not toml at all ["),
             (Settings::default(), true)
         );
+    }
+
+    #[test]
+    fn whoever_has_chosen_how_many_pictures_keeps_that() {
+        assert_eq!(Settings::from_toml("").0.show.rate, 30);
+        // Before version 1.1.0, this was there from the beginning. Nobody knows whether it was
+        // chosen.
+        let (settings, is_damaged) = Settings::from_toml("show.rate = 60");
+        assert!(!is_damaged);
+        assert_eq!(settings.show.rate, 60);
     }
 
     #[test]
@@ -1200,7 +1278,7 @@ mod tests {
         let usual = Show::default().to_video();
         assert_eq!(
             (usual.height, usual.rate, usual.bits),
-            (Some(1080), 60, None)
+            (Some(1080), 30, None)
         );
         let (settings, _) = Settings::from_toml("show = { height = 0, rate = 9999, bitrate = 3 }");
         let video = settings.show.to_video();

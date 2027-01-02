@@ -63,6 +63,58 @@ impl Keep {
     }
 }
 
+/// So many messages of every conversation stay, however old they are. Otherwise nothing would be
+/// left of one in which nobody has written for a long time.
+pub const LAST: usize = 200;
+
+/// What the user wants for all conversations.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Wishes {
+    /// For how long messages are kept. Without a choice, every group decides that for itself.
+    pub keep: Option<Keep>,
+    /// Whether the [last](LAST) ones stay. A group can still decide that they do not.
+    pub keep_last: bool,
+}
+
+impl Default for Wishes {
+    fn default() -> Self {
+        Self {
+            keep: None,
+            keep_last: true,
+        }
+    }
+}
+
+/// What is too old to stay in a conversation.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Limit {
+    /// Whatever was written before this time,
+    date: Timestamp,
+    /// as long as it stands before this place. The last messages begin there.
+    place: Timestamp,
+}
+
+impl Limit {
+    /// The last messages go as well.
+    pub(crate) fn by_age(date: Timestamp) -> Self {
+        Self {
+            date,
+            // The database cannot count any further.
+            place: Timestamp::from_raw(i64::MAX as u64),
+        }
+    }
+
+    /// Whether something is too old.
+    pub(crate) fn is_over(self, date: Timestamp, place: Timestamp) -> bool {
+        date < self.date && place < self.place
+    }
+
+    /// Both of them, as the database knows them.
+    pub(crate) const fn raw(self) -> (i64, i64) {
+        (self.date.as_raw() as i64, self.place.as_raw() as i64)
+    }
+}
+
 /// How far tidying up has come.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) enum Tidying {
@@ -129,19 +181,52 @@ pub(crate) fn keep(
     db: &Connection,
     groups: &Groups,
     conversation: i64,
-    usual: Option<Keep>,
+    wishes: Wishes,
 ) -> Result<Keep> {
     let own: Option<i64> = db
         .prepare_cached("SELECT keep FROM conversation WHERE n = ?1")?
         .query_row([conversation], |row| row.get(0))
         .optional()?
         .flatten();
-    if let Some(keep) = own.map(Keep::from_code).or(usual) {
+    if let Some(keep) = own.map(Keep::from_code).or(wishes.keep) {
         return Ok(keep);
     }
     let group = groups.get(db, conversation)?;
     let keep = group.and_then(|group| group.rules().keep);
     Ok(keep.unwrap_or(Keep::USUAL))
+}
+
+/// What is too old to stay in a conversation at the moment.
+pub(crate) fn too_old(
+    db: &Connection,
+    groups: &Groups,
+    conversation: i64,
+    wishes: Wishes,
+    now: Timestamp,
+) -> Result<Limit> {
+    let limit = Limit::by_age(keep(db, groups, conversation, wishes)?.horizon(now));
+    if !wishes.keep_last || limit.date == Timestamp::default() {
+        return Ok(limit);
+    }
+    let group = groups.get(db, conversation)?;
+    if group.and_then(|group| group.rules().last) == Some(false) {
+        return Ok(limit);
+    }
+    // Only those count that somebody can see. Whatever was done with them comes after them.
+    let first: Option<i64> = db
+        .prepare_cached(
+            "SELECT op.time FROM op LEFT JOIN state ON message = op.n
+             WHERE conversation = ?1 AND kind = ?2 AND COALESCE(deleted, 0) = 0
+             ORDER BY op.time DESC LIMIT 1 OFFSET ?3",
+        )?
+        .query_row(
+            params![conversation, kind::MESSAGE, LAST as i64 - 1],
+            |row| row.get(0),
+        )
+        .optional()?;
+    // As long as there are not that many, all of them stay.
+    let place = Timestamp::from_raw(first.unwrap_or_default() as u64);
+    Ok(Limit { place, ..limit })
 }
 
 /// Whether the clock of this computer is good enough to decide what is too old. Some people
@@ -197,27 +282,35 @@ const FORGETTABLE: &str = "(kind < -50 OR kind IN (0, 1, 3, 4, -4, -7, -9)
 /// What is forgotten of a conversation.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Old {
-    /// Whatever was written before this time.
-    pub(crate) before: Timestamp,
+    /// Whatever is too old.
+    pub(crate) limit: Limit,
     /// Whatever stands here or before, no matter when it was written.
     pub(crate) up_to: Timestamp,
+}
+
+impl Old {
+    fn is_nothing(self) -> bool {
+        let Limit { date, place } = self.limit;
+        date.min(place).max(self.up_to) == Timestamp::default()
+    }
 }
 
 /// Forgets up to `limit` operations of a conversation that are old, and says how many.
 pub(crate) fn forget(db: &Connection, conversation: i64, old: Old, limit: usize) -> Result<usize> {
     type Fields = (i64, i64, i64, [u8; 16], i64);
-    let date = old.before.as_raw() as i64;
+    let (date, last) = old.limit.raw();
     // Nothing is written later than its place says.
-    let place = date.max(old.up_to.as_raw() as i64 + 1);
+    let place = date.min(last).max(old.up_to.as_raw() as i64 + 1);
     // The newest one of everybody has to stay, or nothing would prove how many there were.
     // Nobody gets to see it any more. A cross join keeps the database from starting with the
     // operations, of which there are many more.
     let anchors: Vec<i64> = db
         .prepare_cached(&format!(
             "SELECT op.n FROM log CROSS JOIN op USING (conversation, author, seq)
-             WHERE conversation = ?1 AND (op.time < ?2 OR op.date < ?3) AND {FORGETTABLE}"
+             WHERE conversation = ?1 AND (op.time < ?2 OR (op.date < ?3 AND op.time < ?4))
+               AND {FORGETTABLE}"
         ))?
-        .query_map([conversation, place, date], |row| row.get(0))?
+        .query_map([conversation, place, date, last], |row| row.get(0))?
         .collect::<Result<_, _>>()?;
     for row in &anchors {
         forget_view(db, *row)?;
@@ -244,8 +337,8 @@ pub(crate) fn forget(db: &Connection, conversation: i64, old: Old, limit: usize)
     )?;
     let left = limit.saturating_sub(old.len()) as i64;
     old.extend(find(
-        "date < ?2 AND time >= ?3 ORDER BY date LIMIT ?4",
-        &[conversation, date, place, left],
+        "date < ?2 AND time >= ?3 AND time < ?4 ORDER BY date LIMIT ?5",
+        &[conversation, date, place, last, left],
     )?);
     // What belongs together becomes a single hole.
     old.sort_unstable_by_key(|(_, author, seq, ..)| (*author, *seq));
@@ -291,16 +384,15 @@ pub(crate) fn forget(db: &Connection, conversation: i64, old: Old, limit: usize)
 }
 
 impl Store {
-    /// Says how long the user wants to keep messages. Without a choice, every group decides
-    /// that for itself.
-    pub const fn set_usual(&mut self, keep: Option<Keep>) {
-        self.usual = keep;
+    /// Says what the user wants for all conversations.
+    pub const fn set_wishes(&mut self, wishes: Wishes) {
+        self.wishes = wishes;
     }
 
-    /// The oldest time that is kept of a conversation.
-    pub(crate) fn horizon(&self, conversation: i64) -> Result<Timestamp> {
-        let keep = keep(&self.db, &self.groups, conversation, self.usual)?;
-        Ok(keep.horizon(self.clock.now()))
+    /// What is too old to stay in a conversation.
+    pub(crate) fn limit(&self, conversation: i64) -> Result<Limit> {
+        let now = self.clock.now();
+        too_old(&self.db, &self.groups, conversation, self.wishes, now)
     }
 
     /// For how long messages of a conversation are kept at the moment.
@@ -310,8 +402,8 @@ impl Store {
     /// Fails when the database cannot be read.
     pub fn keep(&self, conversation: ConversationId) -> Result<Keep> {
         match log::conversation_row(&self.db, conversation)? {
-            Some(row) => keep(&self.db, &self.groups, row, self.usual),
-            None => Ok(self.usual.unwrap_or(Keep::USUAL)),
+            Some(row) => keep(&self.db, &self.groups, row, self.wishes),
+            None => Ok(self.wishes.keep.unwrap_or(Keep::USUAL)),
         }
     }
 
@@ -351,7 +443,7 @@ impl Store {
     ///
     /// Fails when the database cannot be written.
     pub fn prune(&mut self, now: Timestamp, limit: usize) -> Result<Pruned> {
-        let usual = self.usual;
+        let wishes = self.wishes;
         let tx = self.db.transaction()?;
         let all: Vec<(i64, [u8; 16], i64)> = tx
             .prepare_cached("SELECT n, id, cleared FROM conversation")?
@@ -369,11 +461,11 @@ impl Store {
                 break;
             }
             let old = Old {
-                before: keep(&tx, &self.groups, row, usual)?.horizon(now),
+                limit: too_old(&tx, &self.groups, row, wishes, now)?,
                 // What has been cleared does not come back either.
                 up_to: Timestamp::from_raw(cleared as u64),
             };
-            if old.before.max(old.up_to) == Timestamp::default() {
+            if old.is_nothing() {
                 continue;
             }
             let count = forget(&tx, row, old, left)?;
@@ -408,7 +500,7 @@ impl Store {
             [row],
         )?;
         let old = Old {
-            before: Timestamp::default(),
+            limit: Limit::default(),
             up_to: Timestamp::from_raw(latest as u64),
         };
         forget(&tx, row, old, usize::MAX >> 1)?;
@@ -468,7 +560,7 @@ impl Store {
             bytes: bytes as u64 + count as u64 * OVERHEAD,
             files: files as u64,
             since: since.map(|time| Timestamp::from_raw(time as u64)),
-            keep: keep(&self.db, &self.groups, row, self.usual)?,
+            keep: keep(&self.db, &self.groups, row, self.wishes)?,
             has_vote,
         })
     }

@@ -152,6 +152,11 @@ pub(crate) trait Capture {
     /// Returns whether it has.
     fn next(&mut self, patience: Duration) -> Result<bool, VideoError>;
 
+    /// The newest picture was encoded, or nobody wants it. Until then, the system may have to keep
+    /// what it was copied from. If it gets that back sooner, the copy is a step of its own for the
+    /// graphics adapter, and next to a game, every step has to wait for its turn.
+    fn finish(&mut self) {}
+
     /// Changes what is wished for. Whatever cannot be done while taking pictures
     /// stays as it is.
     fn adapt(&mut self, _fidelity: &Fidelity) {}

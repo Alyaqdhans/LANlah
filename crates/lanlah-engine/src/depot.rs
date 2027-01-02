@@ -5,6 +5,7 @@
 //! history and everybody who is connected.
 
 mod brake;
+mod demand;
 mod glance;
 mod handing;
 mod haul;
@@ -15,12 +16,15 @@ pub(crate) mod rack;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
 use std::time::Duration;
 
-use lanlah_files::{Origin, PackError, PartSet, Progress, Stock, StockError, pack};
+use lanlah_files::{Origin, PackError, PartSet, Progress, Stock, StockError};
+use lanlah_files::{clean_name, free_path, pack};
 use lanlah_net::Link;
 use lanlah_pictures::{Look, PictureError, Raw};
 use lanlah_seal::SealError;
@@ -33,12 +37,14 @@ use tokio::task::spawn_blocking;
 use tokio::time::Instant;
 
 pub(crate) use self::brake::Brake;
+pub(crate) use self::demand::Demand;
 pub(crate) use self::handing::{Door, Goods, Inquiry};
 pub(crate) use self::haul::{End, Settled};
 pub(crate) use self::ledger::{Course, Ledger};
 pub(crate) use self::rack::{Kind, Rack, picked, text_of};
 
 use self::haul::{Haul, Job, Meter, Order};
+use crate::films::{self, Booth, Piece, Screening};
 use crate::{LuggageError, settings};
 
 /// Files that LANlah keeps by itself are fetched so many at a time.
@@ -77,6 +83,8 @@ pub enum FileTrouble {
     Changed,
     /// There is more in the folder than LANlah can send at once.
     TooMuch,
+    /// Nobody here can take a part out of this film.
+    Uncut,
     /// Something else is wrong with the disk.
     Disk(String),
 }
@@ -151,6 +159,10 @@ pub(crate) enum Report {
     Trimmed(BlobHash, End),
     /// Something is where it should be.
     Found(BlobHash, Instant),
+    /// A film is open, or cannot be. They are counted.
+    Opening(u64, Result<Arc<Screening>, FileTrouble>),
+    /// Something that the user wants to have has gone there from where it was only watched.
+    Moved(BlobHash, Result<PathBuf, FileTrouble>),
     /// Something was copied for the user, or could not be.
     Copied(PathBuf, Result<(), FileTrouble>),
     /// Everything was packed for another computer, or could not be.
@@ -162,6 +174,8 @@ pub(crate) enum Report {
 pub(crate) struct Ready {
     pub(crate) file: Attachment,
     pub(crate) holding: Holding,
+    /// What others see of it first, if it is a film.
+    pub(crate) trailer: Option<Holding>,
 }
 
 /// Something that the user is about to send.
@@ -217,6 +231,8 @@ struct Wish {
 
 pub(crate) struct Depot {
     rack: Rack,
+    /// Where films are opened.
+    booth: Booth,
     reports: mpsc::UnboundedSender<Report>,
     upload: Arc<Brake>,
     download: Arc<Brake>,
@@ -226,6 +242,8 @@ pub(crate) struct Depot {
     /// Everything that is not here completely, although it should be.
     wishes: HashMap<BlobHash, Wish>,
     running: HashMap<BlobHash, Running>,
+    /// What somebody watches while it arrives.
+    demands: HashMap<BlobHash, Arc<Demand>>,
     /// What is being tidied up before anything else can happen to it.
     trimming: HashSet<BlobHash>,
     /// Who has something of what is wanted here.
@@ -258,11 +276,13 @@ fn rate(megabits: u16) -> Option<u64> {
 impl Depot {
     pub(crate) fn new(
         rack: Rack,
+        booth: Booth,
         settings: &settings::Files,
         reports: mpsc::UnboundedSender<Report>,
     ) -> Self {
         Self {
             rack,
+            booth,
             reports,
             upload: Arc::new(Brake::new(rate(settings.upload))),
             download: Arc::new(Brake::new(rate(settings.download))),
@@ -270,6 +290,7 @@ impl Depot {
             drafts: HashMap::new(),
             wishes: HashMap::new(),
             running: HashMap::new(),
+            demands: HashMap::new(),
             trimming: HashSet::new(),
             sources: HashMap::new(),
             news: 0,
@@ -339,14 +360,16 @@ impl Depot {
     /// Gets a file or folder ready for others. Whatever is smaller than `large` is copied, so
     /// that nothing the user does to it later matters.
     pub(crate) fn pack(&mut self, draft: u64, path: PathBuf, large: u64) {
+        let booth = self.booth.clone();
         self.prepare(draft, move |rack, progress| {
-            prepare(&path, false, large, rack, progress)
+            prepare(&path, false, large, rack, &booth, progress)
         });
     }
 
     /// Gets a picture ready for others that was copied from somewhere.
     pub(crate) fn pack_picture(&mut self, draft: u64, name: &str, picture: Arc<Raw>, large: u64) {
         let name = format!("{name}.jxl");
+        let booth = self.booth.clone();
         self.prepare(draft, move |rack, progress| {
             let packed = lanlah_pictures::pack(&picture);
             let packed = packed.map_err(|error| FileTrouble::Disk(error.to_string()))?;
@@ -356,7 +379,42 @@ impl Depot {
                 fs::write(&path, packed)
             };
             let ready = written().map_err(|error| StockError::from(error).into());
-            let ready = ready.and_then(|()| prepare(&path, true, large, rack, progress));
+            let ready = ready.and_then(|()| prepare(&path, true, large, rack, &booth, progress));
+            if ready.is_err() {
+                rack.clear(&path);
+            }
+            ready
+        });
+    }
+
+    /// Gets a part of a film ready for others. If it is only sent once, it belongs to the user and
+    /// goes to `folder`, because it may be larger than everything that is kept here.
+    pub(crate) fn pack_part(
+        &mut self,
+        draft: u64,
+        piece: Piece,
+        name: &str,
+        large: u64,
+        folder: PathBuf,
+    ) {
+        let name = format!("{}.mp4", clean_name(name));
+        let booth = self.booth.clone();
+        self.prepare(draft, move |rack, progress| {
+            let mut path = rack.place(&name);
+            let ready = films::cut_out(&piece, &path, &booth, progress).and_then(|is_mp4| {
+                if !is_mp4 {
+                    let other = path.with_extension("mkv");
+                    fs::rename(&path, &other).map_err(StockError::from)?;
+                    path = other;
+                }
+                let mut ready = prepare(&path, true, large, rack, &booth, progress)?;
+                if ready.file.is_once {
+                    let to = move_to(rack, &path, &folder.join(&ready.file.name));
+                    ready.holding.path = text_of(&to.map_err(StockError::from)?)?;
+                    ready.holding.place = Whereabouts::Own;
+                }
+                Ok(ready)
+            });
             if ready.is_err() {
                 rack.clear(&path);
             }
@@ -377,6 +435,7 @@ impl Depot {
             if watched.is_cancelled() {
                 if let Ok(ready) = ready {
                     discard(&rack, &ready.holding);
+                    ready.trailer.iter().for_each(|own| discard(&rack, own));
                 }
                 return;
             }
@@ -406,7 +465,7 @@ impl Depot {
                 true
             }
             (None, Ok(ready)) => {
-                self.discard(ready.holding);
+                self.forget(*ready);
                 false
             }
             (None, Err(_)) => false,
@@ -418,8 +477,16 @@ impl Depot {
         if let Some(draft) = self.drafts.remove(&draft) {
             draft.progress.cancel();
             if let Some(ready) = draft.ready {
-                self.discard(ready.holding);
+                self.forget(*ready);
             }
+        }
+    }
+
+    /// Nobody is going to send this.
+    fn forget(&mut self, ready: Ready) {
+        self.discard(ready.holding);
+        if let Some(trailer) = ready.trailer {
+            self.discard(trailer);
         }
     }
 
@@ -506,6 +573,18 @@ impl Depot {
                 Err(trouble) => (to, Err(trouble)),
             };
             drop(reports.send(Report::Copied(path, result)));
+        });
+    }
+
+    /// Moves something out of the rack to where the user wants to have it, or next to that if there
+    /// is something else already.
+    pub(crate) fn move_out(&mut self, hash: BlobHash, path: PathBuf, to: PathBuf) {
+        self.close(hash);
+        let (rack, reports) = (self.rack.clone(), self.reports.clone());
+        spawn_blocking(move || {
+            let moved = move_to(&rack, &path, &to);
+            let moved = moved.map_err(|error| StockError::from(error).into());
+            drop(reports.send(Report::Moved(hash, moved)));
         });
     }
 
@@ -696,6 +775,7 @@ impl Depot {
     /// nothing is left of it.
     pub(crate) fn drop_wish(&mut self, hash: BlobHash) {
         self.wishes.remove(&hash);
+        self.stop_watching(hash);
         self.sources.remove(&hash);
         self.troubles.remove(&hash);
         self.stop(hash, true);
@@ -711,6 +791,69 @@ impl Depot {
         if let Some(last) = self.looked.get_mut(&hash) {
             *last = Instant::now();
         }
+    }
+
+    /// The user begins to watch something that is not here completely. What they look at comes
+    /// first. If nobody has asked for the file itself, nothing else comes.
+    pub(crate) fn watch(&mut self, hash: BlobHash, demand: Arc<Demand>) {
+        self.order(hash, Order::Watch(Some(Arc::clone(&demand))));
+        if let Some(before) = self.demands.insert(hash, demand) {
+            before.give_up();
+        }
+        self.troubles.remove(&hash);
+        let wish = self.wishes.entry(hash).or_insert(Wish {
+            place: Whereabouts::Watched,
+            used: Timestamp::now(),
+            is_paused: true,
+        });
+        if wish.is_paused {
+            (wish.place, wish.is_paused) = (Whereabouts::Watched, false);
+        }
+        self.hurry();
+    }
+
+    /// Lets somebody watch what has come of something before, even if nobody has the rest at the
+    /// moment.
+    pub(crate) fn supply(&mut self, holding: Holding, demand: &Arc<Demand>) {
+        if let Some(stock) = self.stock(holding.hash) {
+            return demand.supply_first(stock);
+        }
+        let (rack, demand) = (self.rack.clone(), Arc::clone(demand));
+        spawn_blocking(move || {
+            if let Ok(stock) = rack.open(&holding) {
+                demand.supply_first(Arc::new(stock));
+            }
+        });
+    }
+
+    /// The user does not watch something any more.
+    pub(crate) fn stop_watching(&mut self, hash: BlobHash) {
+        let Some(demand) = self.demands.remove(&hash) else {
+            return;
+        };
+        demand.give_up();
+        let is_all = |wish: &Wish| wish.place == Whereabouts::Watched;
+        if self.wishes.get(&hash).is_some_and(is_all) {
+            self.wishes.remove(&hash);
+            self.sources.remove(&hash);
+            self.stop(hash, false);
+        } else {
+            self.order(hash, Order::Watch(None));
+        }
+        self.hurry();
+    }
+
+    /// The user wants to have all of something that they have only watched until now, or the other
+    /// way round.
+    pub(crate) fn change_place(&mut self, hash: BlobHash, place: Whereabouts) {
+        if let Some(wish) = self.wishes.get_mut(&hash) {
+            wish.place = place;
+        }
+        if let Some(running) = self.running.get_mut(&hash) {
+            running.place = place;
+        }
+        self.order(hash, Order::Keep(place));
+        self.hurry();
     }
 
     /// The user wants something to wait, or to go on.
@@ -781,6 +924,19 @@ impl Depot {
         }
     }
 
+    /// How far everything is that is arriving, as far as that can be said at once.
+    pub(crate) fn bookmarks(&self) -> Vec<(BlobHash, Vec<u8>)> {
+        let arriving = self
+            .running
+            .iter()
+            .filter(|(_, running)| !running.is_dropped);
+        let bookmarks = arriving.filter_map(|(hash, running)| {
+            let stock = running.stock.as_ref()?;
+            Some((*hash, stock.hasty_bookmark().encode()))
+        });
+        bookmarks.collect()
+    }
+
     /// Tells everything to stop, so that it can go on after the next start. Returns how many
     /// there are to wait for.
     pub(crate) fn rest(&mut self) -> usize {
@@ -827,18 +983,21 @@ impl Depot {
     pub(crate) fn due(&self) -> Vec<BlobHash> {
         let count = |place| {
             let running = self.running.values();
-            running
-                .filter(|haul| (haul.place == Whereabouts::Kept) == place)
-                .count()
+            running.filter(|haul| haul.place == place).count()
         };
         let mut due = Vec::new();
-        for (is_kept, most) in [(true, KEPT_AT_ONCE), (false, SAVED_AT_ONCE)] {
-            let free = most.saturating_sub(count(is_kept));
+        // Nobody who watches something waits until others are done.
+        for (place, most) in [
+            (Whereabouts::Watched, usize::MAX),
+            (Whereabouts::Kept, KEPT_AT_ONCE),
+            (Whereabouts::Saved, SAVED_AT_ONCE),
+        ] {
+            let free = most.saturating_sub(count(place));
             let mut waiting: Vec<_> = self
                 .wishes
                 .iter()
                 .filter(|(hash, wish)| {
-                    (wish.place == Whereabouts::Kept) == is_kept
+                    wish.place == place
                         && !wish.is_paused
                         && !self.running.contains_key(*hash)
                         && !self.trimming.contains(*hash)
@@ -863,7 +1022,8 @@ impl Depot {
         let meter = Arc::new(Meter::default());
         let ledger = self.ledger(hash);
         ledger.fetch(true);
-        let (place, total) = (holding.place, holding.room());
+        let wish = self.wishes.get(&hash).map(|wish| wish.place);
+        let (place, total) = (wish.unwrap_or(holding.place), holding.room());
         let haul = Haul {
             job: Job {
                 kind: Kind::from(&holding),
@@ -882,6 +1042,7 @@ impl Depot {
             gently: Arc::clone(&self.gently),
             ledger,
             sources: self.sources.get(&hash).cloned().unwrap_or_default(),
+            demand: self.demands.get(&hash).cloned(),
         };
         tokio::spawn(haul.run());
         let running = Running {
@@ -912,6 +1073,9 @@ impl Depot {
     pub(crate) fn ended(&mut self, hash: BlobHash, end: End) -> (Option<Arc<Stock>>, End) {
         self.hurry();
         self.ledger(hash).fetch(false);
+        if let (End::Failed(..), Some(demand)) = (&end, self.demands.get(&hash)) {
+            demand.give_up();
+        }
         match self.running.remove(&hash) {
             Some(running) if running.is_dropped => {
                 // It may have come to its end before it heard of that, for instance because it was
@@ -923,7 +1087,14 @@ impl Depot {
                 // Whoever wants it again since then gets it anew.
                 (None, End::Dropped)
             }
-            Some(running) => (running.stock, end),
+            Some(running) => {
+                // Somebody may have begun to watch it again in the last moment.
+                let demand = self.demands.get(&hash).zip(running.stock.as_ref());
+                if let Some((demand, stock)) = demand {
+                    demand.supply(Arc::clone(stock));
+                }
+                (running.stock, end)
+            }
             None => (None, end),
         }
     }
@@ -996,6 +1167,21 @@ impl Depot {
     }
 }
 
+/// Moves something out of the rack, and returns where it is then: if there is something else
+/// already, it gets another name.
+fn move_to(rack: &Rack, from: &Path, to: &Path) -> io::Result<PathBuf> {
+    let folder = to.parent().unwrap_or(Path::new(""));
+    let name = to.file_name().and_then(OsStr::to_str).unwrap_or("film");
+    fs::create_dir_all(folder)?;
+    let to = free_path(folder, name, false);
+    // That only works on the same disk.
+    if fs::rename(from, &to).is_err() {
+        fs::copy(from, &to)?;
+    }
+    rack.clear(from);
+    Ok(to)
+}
+
 /// Copies something to where the user wants to have it, and returns where it is.
 fn save(rack: &Rack, holding: &Holding, to: PathBuf) -> Result<PathBuf, FileTrouble> {
     let ending = |path: &Path| path.extension().map(OsStr::to_ascii_lowercase);
@@ -1016,15 +1202,53 @@ fn save(rack: &Rack, holding: &Holding, to: PathBuf) -> Result<PathBuf, FileTrou
     Ok(copy.map_or(to, |copy| copy.root()))
 }
 
+/// Keeps what others see of a film first. Returns what has to be said about that.
+fn keep_trailer(rack: &Rack, content: &[u8]) -> Result<Holding, FileTrouble> {
+    let path = rack.place("trailer");
+    fs::create_dir_all(path.parent().unwrap_or(Path::new(""))).map_err(StockError::from)?;
+    fs::write(&path, content).map_err(StockError::from)?;
+    let packed = pack(&path, &Progress::default())?;
+    let kind = Kind {
+        hash: packed.hash,
+        is_folder: false,
+        size: packed.listing.size(),
+    };
+    rack.save(kind, &packed.listing).map_err(StockError::from)?;
+    Ok(Holding {
+        hash: packed.hash,
+        is_folder: false,
+        size: kind.size,
+        place: Whereabouts::Kept,
+        path: text_of(&path)?,
+        bookmark: None,
+        picked: None,
+        is_paused: false,
+        used: Timestamp::now(),
+    })
+}
+
 /// Gets a file or folder ready for others. If it `is_placed`, it is in the rack already.
 fn prepare(
     path: &Path,
     is_placed: bool,
     large: u64,
     rack: &Rack,
+    booth: &Booth,
     progress: &Progress,
 ) -> Result<Ready, FileTrouble> {
-    let packed = pack(path, progress)?;
+    let is_film = path.is_file() && path.to_str().is_some_and(films::is_film);
+    // Both take a while, and read the same.
+    let (packed, film) = thread::scope(|scope| {
+        let film = is_film.then(|| scope.spawn(|| films::describe(path, booth)));
+        let packed = pack(path, progress);
+        (packed, film.and_then(|film| film.join().ok().flatten()))
+    });
+    let packed = packed?;
+    let (mut film, trailer) = film.map_or((None, None), |(film, trailer)| (Some(film), trailer));
+    let trailer = trailer.and_then(|content| keep_trailer(rack, &content).ok());
+    if let (Some(film), Some(trailer)) = (&mut film, &trailer) {
+        film.trailer = Some((trailer.hash, trailer.size as u32));
+    }
     let size = packed.listing.size();
     let kind = Kind {
         hash: packed.hash,
@@ -1070,8 +1294,13 @@ fn prepare(
         size,
         media,
         is_once,
+        film,
     };
-    Ok(Ready { file, holding })
+    Ok(Ready {
+        file,
+        holding,
+        trailer,
+    })
 }
 
 /// What others should know about a picture, if it is one.
@@ -1117,7 +1346,7 @@ pub(crate) fn trim(rack: &Rack, holding: &Holding) -> End {
 }
 
 fn discard(rack: &Rack, holding: &Holding) {
-    if holding.place == Whereabouts::Kept {
+    if holding.place != Whereabouts::Own {
         rack.clear(Path::new(&holding.path));
     }
 }

@@ -11,7 +11,7 @@ use lanlah_engine::settings::Noise;
 use lanlah_engine::wire::id::{ConversationId, PeerId};
 use lanlah_engine::wire::order::{Right, Rights};
 
-use super::{COLUMN, INDENT, bridge, is_narrow, page_width};
+use super::{COLUMN, INDENT, bridge, color_of, is_narrow, letter_of, page_width};
 use crate::app::chat::Chat;
 use crate::app::voice::{Action, Participant};
 use crate::app::{App, Menu, Message, rights};
@@ -37,6 +37,8 @@ const LETTER: f32 = 62.0;
 const SMALLEST: f32 = 24.0;
 /// People who still have room next to each other in the list.
 const GATHERED: usize = 5;
+/// Room between two buttons that have a menu each.
+pub(super) const NEXT: f32 = 4.0;
 
 const fn act(action: Action) -> Message {
     Message::Voice(action)
@@ -85,7 +87,7 @@ pub(super) fn stage<'a>(app: &'a App, chat: &Chat, socket: Socket) -> Option<Ele
         invitation.take().unwrap_or_else(|| Space::new().into())
     };
     let stand = Letter::person(ui, "", letter).grounded().height();
-    let stage = Stage::new(people, end, stand, ui.rtl(), socket);
+    let stage = Stage::new(people, end, ui, stand, socket);
     let stage = container(stage).padding(ui.pad(24.0, EDGE, 14.0, INDENT + 4.0));
     // Where the controls stand at the end of the line already, it gets a row of its own.
     let invitation = invitation.map(|invitation| {
@@ -119,19 +121,22 @@ fn somebody<'a>(
     } else {
         app.show.of(one.peer).is_some()
     };
-    let picture = Letter::person(ui, &name, letter).grounded().hug();
-    let width = picture.wide();
     let plain = if one.is_lost {
         colors.faint
     } else if is_silent {
         colors.muted
     } else {
-        colors.ink
+        color_of(app, one.peer)
     };
-    let picture = if one.is_lost || is_silent && !shows {
+    let picture = Letter::person(ui, &name, letter).grounded().hug();
+    let width = picture.wide();
+    let picture = if one.is_lost {
         picture.color(plain)
-    } else {
+    } else if shows {
+        // A gust blows from one colour to the other.
         picture
+    } else {
+        picture.around(plain)
     };
     let mark = if has_raised {
         Some(icons::HAND)
@@ -164,8 +169,11 @@ fn somebody<'a>(
     let label = Line::new(label).size(size::SMALL + 0.5).font(NAME);
     let label = if one.is_lost || is_silent {
         label.color(colors.muted)
-    } else {
+    } else if shows {
         label
+    } else {
+        // The letter answers the pointer for both.
+        label.color(colors.ink)
     };
     let (mark_size, mark_color) = if has_raised {
         (16.0, colors.line)
@@ -182,7 +190,7 @@ fn somebody<'a>(
     let open = move |area| Message::OpenMenu(Menu::Person(peer), Place::Beside(area));
     // A press on the letter does something else then, so only one of them answers the pointer.
     let caption: Element<'a, Message> = if shows {
-        let caption = Tile::new(caption, Look::letter(colors));
+        let caption = Tile::new(caption, Look::name(colors));
         caption.on_press_at(open).into()
     } else {
         caption.into()
@@ -216,14 +224,11 @@ fn figure<'a>(
     let ui = &app.ui;
     let colors = &ui.colors;
     let picture = Tint::new(letter, [plain, colors.share], shows, ui.rtl());
-    let look = Look {
-        text: shows.then_some(colors.share),
-        text_hovered: Some(if shows {
-            mix(colors.share, colors.ink, 0.4)
-        } else {
-            colors.line
-        }),
-        ..Look::default()
+    // Whoever shows something has two places to press, and everybody else has one.
+    let (look, whole) = if shows {
+        (Look::letter(colors, colors.share), Look::default())
+    } else {
+        (Look::default(), Look::letter(colors, plain))
     };
     // The screen is what most people want then. Everything else is at the sign and the name.
     let (watch, hint) = super::show::looking(app, peer).unzip();
@@ -236,21 +241,14 @@ fn figure<'a>(
         .push(picture)
         .push(caption)
         .align_x(ui.start());
-    let look = if shows {
-        Look::default()
-    } else {
-        Look::letter(colors)
-    };
-    Tile::new(content, look)
+    Tile::new(content, whole)
 }
 
 /// Somebody who has not answered yet.
 fn expected(app: &App, peer: PeerId, letter: f32) -> Speaker<'_, Message> {
     let ui = &app.ui;
-    let picture = Letter::person(ui, &app.name(peer), letter)
-        .grounded()
-        .hug()
-        .color(ui.colors.faint);
+    let picture = Letter::person(ui, &app.name(peer), letter).grounded();
+    let picture = picture.hug();
     let width = picture.wide();
     let caption = Line::new(ui.say(Phrase::Calling))
         .size(size::SMALL + 0.5)
@@ -296,10 +294,58 @@ fn entrance(
         .into()
 }
 
-/// Microphone, headphones, and the way out, each of them this wide.
-fn controls(app: &App, width: f32, is_wide: bool) -> Element<'_, Message> {
+/// What a button for something looks like that is on or off. It says how that is, and not what a press
+/// would do. What is off is what one has to know, so it has the colour of the line.
+const fn switch(ui: &Ui, is_off: bool, off: Icon, on: Icon) -> (Icon, Color) {
+    if is_off {
+        (off, ui.colors.line)
+    } else {
+        (on, ui.colors.ink)
+    }
+}
+
+/// Whether others hear the user, and whether the user hears them. Without a call, that is how the
+/// next one begins, and both stand next to the name of the user. They go up to everything else as
+/// soon as there is one. What a group does not let the user do is not there.
+pub(super) fn ears(app: &App) -> [Option<Element<'_, Message>>; 2] {
     let ui = &app.ui;
     let voices = &app.voice.voices;
+    let place = app.voice.place();
+    let may = |right| place.is_none_or(|place| app.may(place, app.me, right));
+    let is_talking = place.is_some();
+    let is_off = voices.is_muted || voices.is_deafened;
+    let look = switch(ui, is_off, icons::MIC_OFF, icons::MIC);
+    let hint = match (is_off, is_talking) {
+        (false, true) => Phrase::MicrophoneIsOn,
+        (true, true) => Phrase::MicrophoneIsOff,
+        (false, false) => Phrase::MicrophoneOnInCalls,
+        (true, false) => Phrase::MicrophoneOffInCalls,
+    };
+    let (mute, menu) = (act(Action::Mute), Menu::Microphone);
+    let microphone = || super::with_menu(app, look, hint, mute, menu);
+    let look = switch(
+        ui,
+        voices.is_deafened,
+        icons::HEADPHONE_OFF,
+        icons::HEADPHONES,
+    );
+    let hint = match (voices.is_deafened, is_talking) {
+        (false, true) => Phrase::SoundIsOn,
+        (true, true) => Phrase::SoundIsOff,
+        (false, false) => Phrase::SoundOnInCalls,
+        (true, false) => Phrase::SoundOffInCalls,
+    };
+    let (deafen, menu) = (act(Action::Deafen), Menu::Speakers);
+    let headphones = || super::with_menu(app, look, hint, deafen, menu);
+    [
+        may(Right::Speak).then(microphone),
+        may(Right::Hear).then(headphones),
+    ]
+}
+
+/// Everything that can be done while the user talks, and the way out, each of them this wide.
+fn controls(app: &App, width: f32, is_wide: bool) -> Element<'_, Message> {
+    let ui = &app.ui;
     let place = app.voice.place();
     let may = |right| place.is_none_or(|place| app.may(place, app.me, right));
     let is_call = app
@@ -307,47 +353,14 @@ fn controls(app: &App, width: f32, is_wide: bool) -> Element<'_, Message> {
         .place()
         .and_then(|place| app.chats.get(&place))
         .is_some_and(|chat| matches!(chat.info.kind, Kind::Direct(_)));
-    // They say how it is, and not what a press would do. What is off is what one has to know, so it
-    // has the colour of the line.
-    let switch = |is_off, off: Icon, on: Icon, phrases: (Phrase, Phrase), action| {
-        let icon = if is_off { off } else { on };
-        let phrase = if is_off { phrases.0 } else { phrases.1 };
-        let look = Look {
-            text: Some(if is_off {
-                ui.colors.line
-            } else {
-                ui.colors.ink
-            }),
-            ..Look::ghost(&ui.colors)
-        };
-        let button = Tile::new(icon.inherit(19.0), look)
-            .width(width)
-            .height(38.0)
-            .centered()
-            .on_press(act(action));
-        tip(ui, button, ui.say(phrase), Side::Top)
+    let is_kept = app.settings.voice.noise == Noise::Kept;
+    let look = switch(ui, is_kept, icons::WIND_OFF, icons::WIND);
+    let hint = if is_kept {
+        Phrase::NoiseIsKept
+    } else {
+        Phrase::NoiseIsRemoved
     };
-    let microphone = switch(
-        voices.is_muted || voices.is_deafened,
-        icons::MIC_OFF,
-        icons::MIC,
-        (Phrase::MicrophoneIsOff, Phrase::MicrophoneIsOn),
-        Action::Mute,
-    );
-    let headphones = switch(
-        voices.is_deafened,
-        icons::HEADPHONE_OFF,
-        icons::HEADPHONES,
-        (Phrase::SoundIsOff, Phrase::SoundIsOn),
-        Action::Deafen,
-    );
-    let noise = switch(
-        app.settings.voice.noise == Noise::Kept,
-        icons::WIND_OFF,
-        icons::WIND,
-        (Phrase::NoiseIsKept, Phrase::NoiseIsRemoved),
-        Action::Noise,
-    );
+    let noise = super::with_menu(app, look, hint, act(Action::Noise), Menu::Noise);
     let leave = if is_call {
         Phrase::HangUp
     } else {
@@ -372,16 +385,12 @@ fn controls(app: &App, width: f32, is_wide: bool) -> Element<'_, Message> {
     let out = tip(ui, out, ui.say(leave), Side::Top);
     let out = container(out).padding(ui.pad(2.0, 0.0, 2.0, 8.0)).into();
     let is_showing = app.show.shows.own.is_some();
-    let screen = (is_showing || may(Right::Show)).then(|| super::show::switch(app, width));
+    let screen = (is_showing || may(Right::Show)).then(|| super::show::switch(app));
     // What the group does not let the user do is not there. They can ask for it instead.
     let hand = place.and_then(|place| hand(app, place, width));
-    let (microphone, noise) = if may(Right::Speak) {
-        (Some(microphone), Some(noise))
-    } else {
-        (None, None)
-    };
-    let headphones = may(Right::Hear).then_some(headphones);
+    let noise = may(Right::Speak).then_some(noise);
     let apart = is_wide.then(gap);
+    let [microphone, headphones] = ears(app);
     let all = [
         hand,
         microphone,
@@ -391,7 +400,7 @@ fn controls(app: &App, width: f32, is_wide: bool) -> Element<'_, Message> {
         apart,
         Some(out),
     ];
-    ui.row(all.into_iter().flatten()).into()
+    ui.row(all.into_iter().flatten()).spacing(NEXT).into()
 }
 
 /// Lets the user ask for what they may not do in the voice of a group, or take that back.
@@ -491,12 +500,10 @@ pub(super) fn gathering(app: &App, conversation: ConversationId) -> Element<'_, 
     let ui = &app.ui;
     let people = app.participants(conversation);
     let rest = people.len().saturating_sub(GATHERED);
-    let letters = people.iter().take(GATHERED).map(|one| {
-        Letter::person(ui, &app.name(one.peer), 17.0)
-            .grounded()
-            .hug()
-            .into()
-    });
+    let letters = people
+        .iter()
+        .take(GATHERED)
+        .map(|one| letter_of(app, one.peer, 17.0).grounded().hug().into());
     let rest = (rest > 0).then(|| {
         Letter::text(ui, format!("+{rest}"), 15.0)
             .grounded()
@@ -549,7 +556,7 @@ fn call(app: &App, peer: PeerId) -> Element<'_, Message> {
 
     let ui = &app.ui;
     let name = app.name(peer);
-    let letter = Letter::person(ui, &name, SIZE).grounded().hug();
+    let letter = letter_of(app, peer, SIZE).grounded().hug();
     let width = letter.wide();
     let texts = Column::new()
         .push(

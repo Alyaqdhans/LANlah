@@ -9,6 +9,7 @@ mod catalogue;
 mod catching_up;
 mod clock;
 mod files;
+mod films;
 mod inside;
 mod keeping;
 mod names;
@@ -37,12 +38,14 @@ use lanlah_wire::order::Right;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
+pub(crate) use self::films::Cinema;
 use crate::backlog::Backlog;
 use crate::clocks::Clocks;
 use crate::depot::{Depot, Report};
 use crate::files::write_atomically;
+use crate::films::Piece;
 use crate::luggage::{self, Packing};
-use crate::settings::{Noise, Settings};
+use crate::settings::{Noise, Settings, Wire};
 use crate::shows::{Cue, SILENCE, Theatre};
 use crate::voice::{Outcome, Switchboard};
 use crate::{Command, Connection, Event, FileTrouble, Notice, Part, Paths, Person, Ready};
@@ -139,6 +142,11 @@ impl Session {
         self.version >= Some((0, 6))
     }
 
+    /// Whether they give letters the colour of the line that belongs to them.
+    fn knows_tints(&self) -> bool {
+        self.version >= Some((1, 1))
+    }
+
     /// Whether they can put pictures together that come in pieces, go on from an older picture
     /// when they have missed something, and say for how long they hold something back.
     fn knows_pieces(&self) -> bool {
@@ -215,6 +223,7 @@ pub(crate) struct Actor {
     catalogue: Option<crate::Packed>,
     depot: Depot,
     memory: files::Memory,
+    cinema: Cinema,
 }
 
 /// How the mesh should behave given the settings and everybody known.
@@ -272,6 +281,7 @@ impl Actor {
         voices: Switchboard,
         mut theatre: Theatre,
         depot: Depot,
+        cinema: Cinema,
         events: mpsc::UnboundedSender<Event>,
     ) -> Self {
         let me = identity.peer();
@@ -292,7 +302,7 @@ impl Actor {
             voices.set_volume(person.id, &person.preferences);
             theatre.choose(person.id, person.preferences.show_style);
         }
-        store.set_usual(settings.storage.keep);
+        store.set_wishes(settings.storage.to_wishes());
         Self {
             me,
             version: VERSION,
@@ -325,6 +335,7 @@ impl Actor {
             catalogue: None,
             depot,
             memory: files::Memory::default(),
+            cinema,
         }
     }
 
@@ -354,6 +365,7 @@ impl Actor {
                 .chain(self.backlog.wake())
                 .chain(self.depot.wake())
                 .chain(self.memory.wake())
+                .chain(self.cinema.wake())
                 .chain(self.told.wake())
                 .chain(self.standing.wake())
                 .chain(self.bridges.wake())
@@ -404,6 +416,8 @@ impl Actor {
             self.check(result);
         }
         let result = self.store.note_clock(self.clocks.note());
+        self.check(result);
+        let result = self.note_files();
         self.check(result);
         let mut left = self.rest_files();
         let latest = Self::goodbye();
@@ -494,6 +508,7 @@ impl Actor {
                 self.update_mesh()?;
                 self.wake_offers(peer);
             }
+            Command::Forget(peer) => self.forget(peer)?,
             Command::Introduce(peer, address) => self.mesh.learn(peer, address),
             // Nobody writes to themselves.
             Command::OpenDirect(peer) if peer == self.me => {}
@@ -583,6 +598,17 @@ impl Actor {
                 name,
                 picture,
             } => self.paste(draft, conversation, &name, picture)?,
+            Command::Cut {
+                draft,
+                conversation,
+                path,
+                name,
+                times,
+                size,
+            } => {
+                let piece = Piece { path, times, size };
+                self.cut(draft, conversation, piece, &name)?;
+            }
             Command::Detach(draft) => self.depot.unpack(draft),
             Command::Fetch {
                 of,
@@ -598,6 +624,9 @@ impl Actor {
             Command::LookInside(of) => self.look_inside(of)?,
             Command::SaveAs(of, path) => self.save_file(of, path)?,
             Command::SaveOne { of, file, to } => self.save_one(of, file, to)?,
+            Command::Watch(of, begin) => self.watch(of, begin)?,
+            Command::WatchFile(path, begin) => self.watch_file(path, begin)?,
+            Command::StopWatching => self.stop_watching()?,
             Command::RemoveFile(of) => self.remove_file(of)?,
             Command::RemoveFiles => self.remove_files()?,
             Command::Edit(conversation, target, text) => {
@@ -638,12 +667,7 @@ impl Actor {
                 self.store.set_interest(conversation, interest)?;
                 self.show_conversation(conversation)?;
             }
-            Command::Clear(conversation) => {
-                self.store.clear(conversation)?;
-                self.tidy = Instant::now();
-                self.show_conversation(conversation)?;
-                self.emit(Event::Reload(conversation));
-            }
+            Command::Clear(conversation) => self.clear(conversation)?,
             Command::SetKeep(conversation, keep) => {
                 self.store.set_own_keep(conversation, keep)?;
                 self.inspect(conversation)?;
@@ -768,6 +792,9 @@ impl Actor {
             self.tell_everybody(&Control::Profile(self.profile()));
             self.tell_name()?;
         }
+        if before.appearance.wire != self.settings.appearance.wire {
+            self.show_tint(None);
+        }
         if before.network != self.settings.network {
             self.theatre.set_limit(self.settings.network.to_limit());
             self.mesh
@@ -781,7 +808,7 @@ impl Actor {
             self.tidy_soon();
         }
         if before.storage != self.settings.storage {
-            self.store.set_usual(self.settings.storage.keep);
+            self.store.set_wishes(self.settings.storage.to_wishes());
             self.tidy_soon();
         }
         if before.voice != self.settings.voice {
@@ -1105,12 +1132,16 @@ impl Actor {
     /// What others have to know about the show of the user, if there is one.
     fn poster(&self) -> impl Iterator<Item = Control> + use<> {
         let style = self.settings.show.style;
-        self.theatre.own().into_iter().flat_map(move |own| {
-            let show = own.id;
-            // Without this message, it is up to them.
-            let wish = (style != Style::default()).then_some(Control::Style { show, style });
-            [Control::Show(Some(own))].into_iter().chain(wish)
-        })
+        self.theatre
+            .own()
+            .into_iter()
+            .flat_map(move |own| {
+                let show = own.id;
+                // Without this message, it is up to them.
+                let wish = (style != Style::default()).then_some(Control::Style { show, style });
+                [Control::Show(Some(own))].into_iter().chain(wish)
+            })
+            .chain(self.theatre.list())
     }
 
     fn end_show(&mut self) -> Result<(), StoreError> {
@@ -1205,12 +1236,11 @@ impl Actor {
                 if session.is_some_and(|session| session.is_greeted()) {
                     self.voices.lose(peer);
                     self.theatre.lose(peer);
+                    self.note_seen(peer);
                     self.remember(peer)?;
-                    let now = self.clock.now();
                     let person = self.person(peer);
                     person.connection = None;
                     person.ahead = None;
-                    person.last_seen = now;
                     self.show_person(peer);
                 }
                 Ok(())
@@ -1302,9 +1332,13 @@ impl Actor {
                 self.show_person(peer);
             }
             Control::Presence(presence) => {
+                // Others could see them until now.
+                self.note_seen(peer);
                 self.person(peer).presence = presence.sanitized();
+                self.remember(peer)?;
                 self.show_person(peer);
             }
+            Control::Tint(number) => self.hear_tint(peer, number)?,
             Control::Sync { holdings, reply } => self.answer(link, &holdings, reply)?,
             Control::Ops { ops, more } => self.take(link, ops, more)?,
             Control::States(states) => self.hear_states(link, states)?,
@@ -1373,6 +1407,7 @@ impl Actor {
                 pieces,
             } => self.theatre.miss(peer, show, picture, pieces),
             Control::Style { show, style } => self.theatre.wish(peer, show, style),
+            Control::Watchers { show, peers } => self.theatre.note_watchers(peer, show, peers),
             Control::Catalogue(said) => self.hear_catalogue(link, said),
             Control::Known(known) => self.hear_known(link, known)?,
             Control::Names(plates) => self.hear_names(link, plates)?,
@@ -1398,12 +1433,10 @@ impl Actor {
         };
         session.version = Some(version_of(&hello.version));
         session.discoverable = hello.discoverable;
-        let time = self.clock.now();
         let person = self.person(peer);
         person.profile = hello.profile.sanitized();
         person.presence = hello.presence.sanitized();
         person.version = Some(lanlah_wire::control::clean(&hello.version, 32));
-        person.last_seen = time;
         let now = std::time::Instant::now();
         person.connection = Some(Connection {
             address: link.address(),
@@ -1412,8 +1445,10 @@ impl Actor {
             since: now.checked_sub(link.age()).unwrap_or(now),
             record: link.record(),
         });
+        self.note_seen(peer);
         self.remember(peer)?;
         self.show_person(peer);
+        self.show_tint(Some(peer));
         self.introduce(peer);
         if link.through().is_none() {
             self.end_detours(peer);
@@ -1437,6 +1472,30 @@ impl Actor {
             }
         }
         Ok(())
+    }
+
+    /// Somebody has said which colour their line has.
+    fn hear_tint(&mut self, peer: PeerId, number: u8) -> Result<(), StoreError> {
+        let wire = Wire::from_number(number);
+        // Nobody makes others write the same thing again and again.
+        if self.person(peer).wire != wire {
+            self.person(peer).wire = wire;
+            self.store.save_tint(peer, number)?;
+            self.show_person(peer);
+        }
+        Ok(())
+    }
+
+    /// Tells somebody, or everybody, which colour the line of the user has.
+    fn show_tint(&self, only: Option<PeerId>) {
+        let message = Control::Tint(self.settings.appearance.wire.number());
+        let sessions = self.sessions.values().filter(|session| {
+            let is_meant = only.is_none_or(|only| session.link.peer() == only);
+            is_meant && session.is_greeted() && session.knows_tints()
+        });
+        for session in sessions {
+            session.link.send(&message);
+        }
     }
 
     /// Tells a newcomer and everybody on the same kind of network about each
@@ -1505,6 +1564,9 @@ impl Actor {
             let companions = self.companions();
             let is_talked = |but| self.voices.is_talked(but, SILENCE);
             self.theatre.rehearse(&companions, is_talked);
+            if let Some((conversation, news)) = self.theatre.news() {
+                self.tell_members(conversation, &news)?;
+            }
             self.plan_rehearsal();
         }
         if self.tidy <= now {
@@ -1543,15 +1605,65 @@ impl Actor {
             .or_insert_with(|| Person::stranger(id))
     }
 
+    /// Writes down that somebody can be seen right now. Whoever appears offline does not want anybody
+    /// to know when they are here.
+    fn note_seen(&mut self, peer: PeerId) {
+        let now = self.clock.now();
+        let person = self.person(peer);
+        let is_hidden = person.presence.availability == Availability::Hidden;
+        // Everybody who is known has such a time.
+        if !is_hidden || person.last_seen == Timestamp::default() {
+            person.last_seen = now;
+        }
+    }
+
+    fn clear(&mut self, conversation: ConversationId) -> Result<(), StoreError> {
+        self.store.clear(conversation)?;
+        self.tidy = Instant::now();
+        self.show_conversation(conversation)?;
+        self.emit(Event::Reload(conversation));
+        Ok(())
+    }
+
+    /// Removes somebody who cannot be seen, and everything that only has to do with them.
+    fn forget(&mut self, peer: PeerId) -> Result<(), StoreError> {
+        let is_listed =
+            |person: &Person| person.availability().is_none() && !person.preferences.blocked;
+        if !self.people.get(&peer).is_some_and(is_listed) {
+            return Ok(());
+        }
+        self.clear(ConversationId::direct(self.me, peer))?;
+        let mut choices = PeerPreferences::default();
+        self.voices.set_volume(peer, &choices);
+        self.theatre.choose(peer, choices.show_style);
+        // Whoever only appears to be away is still connected. Nobody has to hear of that.
+        if !self.sessions.contains_key(&peer) && self.store.forget_peer(peer)? {
+            self.people.remove(&peer);
+            self.mesh.forget(peer);
+            self.emit(Event::Forgotten(peer));
+        } else {
+            choices.removed = true;
+            self.store.save_preferences(peer, &choices)?;
+            self.person(peer).preferences = choices;
+            self.show_person(peer);
+        }
+        self.update_mesh()
+    }
+
     /// Stores how somebody looks and where they were reached.
     fn remember(&mut self, peer: PeerId) -> Result<(), StoreError> {
-        let Some(person) = self.people.get(&peer) else {
+        let Some(person) = self.people.get_mut(&peer) else {
             return Ok(());
         };
+        if person.preferences.removed && person.availability().is_some() {
+            person.preferences.removed = false;
+            self.store.save_preferences(peer, &person.preferences)?;
+        }
         let direct = |known: &&Connection| known.through.is_none();
         let known = person.connection.as_ref().filter(direct);
         let address = known.map(|known| known.address);
-        self.store.save_peer(peer, &person.profile, address)
+        let seen = person.last_seen;
+        self.store.save_peer(peer, &person.profile, address, seen)
     }
 
     fn members(&self, conversation: ConversationId) -> Result<Vec<PeerId>, StoreError> {

@@ -28,7 +28,9 @@ use crate::ui::{Element, Ui, gap};
 const WIDTH: f32 = 600.0;
 const SIDE: f32 = 28.0;
 /// Between two versions.
-const APART: f32 = 30.0;
+const APART: f32 = 34.0;
+/// How large the text is that says what a version is about.
+const WHAT: f32 = 20.5;
 /// What is there besides the list, and how high that is at least and at most.
 const REST: f32 = 200.0;
 const ROOM: (f32, f32) = (180.0, 560.0);
@@ -171,8 +173,13 @@ fn release<'a>(ui: &Ui, release: &'a Release) -> Element<'a, Message> {
     };
     let kind = kind.map(|kind| ui.say(kind).to_owned());
     let about: Vec<_> = kind.into_iter().chain(day).collect();
+    let title = (!release.title.is_empty()).then(|| {
+        let title = ui.paragraph(&release.title, WHAT, ui.colors.ink);
+        container(title.font(DISPLAY).leading(1.25)).padding(ui.pad(2.0, 0.0, 4.0, 0.0))
+    });
     let content = Column::new()
         .push(head(ui, release.version, &about.join(" · ")))
+        .push(title)
         .push(Space::new().height(6.0))
         .push(text::preview(ui, &release.blocks));
     container(content)

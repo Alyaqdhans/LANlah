@@ -20,10 +20,11 @@ use tokio::time::Instant;
 use super::inside::{Look, bookmark, has_parts};
 use super::{Actor, Session};
 use crate::depot::{ALL_ROWS, ROWS, TELL, picked, text_of};
-use crate::depot::{Course, End, FileTrouble, Goods, Inquiry, Ready, Report, Settled, Way};
+use crate::depot::{Course, End, FileTrouble, Goods, Inquiry, Report, Settled, Way};
 use crate::event::{Draft, FileDetails, FileInfo, FileNote, FileState, Partner, Portion};
+use crate::films::Piece;
 use crate::settings::Fetch;
-use crate::{Event, Notice, Pick};
+use crate::{Event, Notice, Pick, films};
 
 /// Files somebody can look for at once.
 const SOUGHT: usize = 1000;
@@ -73,7 +74,7 @@ impl Memory {
     }
 }
 
-const fn bytes(mebibytes: u32) -> u64 {
+pub(super) const fn bytes(mebibytes: u32) -> u64 {
     (mebibytes as u64) << 20
 }
 
@@ -92,6 +93,12 @@ fn is_called_off(holding: &Holding) -> bool {
     !holding.is_settled() && picked(holding).is_some_and(|files| files.count() == 0)
 }
 
+/// Whether something is a film. Older versions do not say so.
+fn is_film(file: &Attachment) -> bool {
+    let is_file = matches!(file.media, Media::File);
+    is_file && (file.film.is_some() || films::is_film(&file.name))
+}
+
 /// Whether something is a picture.
 const fn is_picture(file: &Attachment) -> bool {
     matches!(file.media, Media::Image { .. })
@@ -99,13 +106,13 @@ const fn is_picture(file: &Attachment) -> bool {
 
 impl Actor {
     /// From how many bytes on a file is only sent once in a conversation.
-    fn large_in(&self, conversation: ConversationId) -> Result<u64, StoreError> {
+    pub(super) fn large_in(&self, conversation: ConversationId) -> Result<u64, StoreError> {
         let rule = self.store.rules(conversation)?.large;
         Ok(bytes(rule.unwrap_or(self.settings.files.large)))
     }
 
     /// The folder for downloads.
-    fn downloads(&self) -> PathBuf {
+    pub(super) fn downloads(&self) -> PathBuf {
         let chosen = self.settings.files.folder.clone();
         chosen.unwrap_or_else(|| self.paths.downloads().to_owned())
     }
@@ -136,6 +143,20 @@ impl Actor {
         Ok(())
     }
 
+    /// Gets a part of a film ready.
+    pub(super) fn cut(
+        &mut self,
+        draft: u64,
+        conversation: ConversationId,
+        piece: Piece,
+        name: &str,
+    ) -> Result<(), StoreError> {
+        let large = self.large_in(conversation)?;
+        let folder = self.downloads();
+        self.depot.pack_part(draft, piece, name, large, folder);
+        Ok(())
+    }
+
     /// Writes a message, together with files that are ready.
     pub(super) fn post(
         &mut self,
@@ -159,8 +180,11 @@ impl Actor {
             attachments: files.collect(),
             card: None,
         };
-        for Ready { holding, .. } in ready {
-            self.hold_own(holding)?;
+        for ready in ready {
+            self.hold_own(ready.holding)?;
+            if let Some(trailer) = ready.trailer {
+                self.hold_own(trailer)?;
+            }
         }
         let attachments = message.attachments.clone();
         let Some(id) = self.write(conversation, Body::Posted(message))? else {
@@ -279,6 +303,10 @@ impl Actor {
                     break;
                 };
                 self.consider_one(of, &attached)?;
+                // Everybody sees what a film looks like, even if they never watch it.
+                if let Some(trailer) = self.store.attached(of.trailer())? {
+                    self.consider_one(of.trailer(), &trailer)?;
+                }
             }
         }
         Ok(())
@@ -299,9 +327,11 @@ impl Actor {
             }
             return Ok(());
         }
-        let is_wanted = match self.settings.files.fetch {
-            Fetch::Everything => true,
-            Fetch::Pictures => is_picture(file),
+        let settings = &self.settings.files;
+        let is_wanted = match settings.fetch {
+            // Films come when somebody watches them.
+            Fetch::Everything => settings.fetch_films || !is_film(file),
+            Fetch::Pictures => is_picture(file) || of.film().is_some(),
             Fetch::Nothing => false,
         };
         let is_blocked = self
@@ -423,7 +453,8 @@ impl Actor {
         };
         let access = self.store.access(attached.conversation, peer)?;
         let mut may = access.covers(attached.place);
-        if may && attached.file.is_once && attached.author != peer {
+        // Whoever only watches something does not have it afterwards.
+        if may && attached.file.is_once && !is_film(&attached.file) && attached.author != peer {
             may = with(&self.store.standings(of)?, Standing::Allowed).contains(&peer);
         }
         Ok(may.then_some(attached))
@@ -550,6 +581,7 @@ impl Actor {
         let followed = self.memory.followed.iter().map(|(of, ..)| *of);
         self.look_around(&followed.collect::<Vec<_>>(), Some(peer))?;
         self.ask_newcomer(peer)?;
+        self.ask_about_film(peer)?;
         self.seek(None, Some(peer))
     }
 
@@ -698,6 +730,11 @@ impl Actor {
             matches!(attached.file.media, Media::Folder { .. }) && pick.files.count() > 0
         });
         let known = self.store.holding(hash)?;
+        if let Some(holding) = known.clone()
+            && holding.place == Whereabouts::Watched
+        {
+            return self.fetch_watched(of, &attached, holding, to, anyway);
+        }
         if let Some(holding) = &known
             && (holding.is_complete() || (holding.is_settled() && pick.is_none()))
         {
@@ -749,7 +786,13 @@ impl Actor {
         };
         holding.is_paused = true;
         self.store.hold(&holding)?;
-        self.depot.pause(holding.hash, true);
+        if self.cinema.shows(holding.hash) {
+            // What is being watched still comes.
+            let place = Whereabouts::Watched;
+            self.depot.change_place(holding.hash, place);
+        } else {
+            self.depot.pause(holding.hash, true);
+        }
         self.show_content(holding.hash)
     }
 
@@ -778,13 +821,15 @@ impl Actor {
             return Ok(None);
         };
         let holding = self.store.holding(attached.file.hash)?;
-        Ok(holding.filter(|holding| !holding.is_settled()))
+        let is_wanted = |holding: &Holding| holding.place != Whereabouts::Watched;
+        Ok(holding.filter(|holding| !holding.is_settled() && is_wanted(holding)))
     }
 
     /// Removes something from this computer, whether or not it has arrived completely. The
     /// original of the user stays where it is.
-    fn give_up(&mut self, holding: Holding) -> Result<(), StoreError> {
+    pub(super) fn give_up(&mut self, holding: Holding) -> Result<(), StoreError> {
         self.store.release(holding.hash)?;
+        self.miss_film(holding.hash)?;
         self.depot.close(holding.hash);
         if !holding.is_complete() {
             self.depot.drop_wish(holding.hash);
@@ -809,7 +854,7 @@ impl Actor {
     /// Removes everything that LANlah keeps by itself.
     pub(super) fn remove_files(&mut self) -> Result<(), StoreError> {
         for holding in self.store.all_holdings()? {
-            if holding.place == Whereabouts::Kept {
+            if matches!(holding.place, Whereabouts::Kept | Whereabouts::Watched) {
                 let hash = holding.hash;
                 self.give_up(holding)?;
                 self.show_content(hash)?;
@@ -911,6 +956,8 @@ impl Actor {
                     self.finish(hash, end)?;
                 }
             }
+            Report::Opening(number, screening) => self.hear_opening(number, screening)?,
+            Report::Moved(hash, path) => self.hear_moved(hash, path)?,
             Report::Copied(path, result) => self.tell_saved(path, result),
             Report::TakenAlong(path, result) => {
                 if result.is_ok() {
@@ -1004,11 +1051,13 @@ impl Actor {
                 holding.bookmark = None;
                 holding.picked = None;
                 holding.is_paused = false;
+                self.keep_watched(&mut holding)?;
                 self.store.hold(&holding)?;
                 self.depot.fulfilled(hash);
                 if let Some(stock) = stock {
                     self.depot.opened(hash, stock);
                 }
+                self.move_out(&holding)?;
                 self.tell_seekers(hash, &Held::Everything);
                 self.thank(hash)?;
                 self.tidy_soon();
@@ -1114,6 +1163,7 @@ impl Actor {
                 self.seek(None, None)?;
             }
         }
+        self.tick_films(now)?;
         if self.depot.wake().is_none_or(|due| due > now) {
             return Ok(());
         }
@@ -1171,8 +1221,12 @@ impl Actor {
     /// and removes what was left behind.
     pub(super) fn resume_files(&mut self) -> Result<(), StoreError> {
         let holdings = self.store.all_holdings()?;
-        for holding in holdings.iter().filter(|holding| !holding.is_settled()) {
-            if is_called_off(holding) {
+        for holding in &holdings {
+            if holding.is_settled() {
+                self.move_out(holding)?;
+            } else if holding.place == Whereabouts::Watched {
+                // Nobody watches it at the moment.
+            } else if is_called_off(holding) {
                 self.depot.trim(holding.clone());
             } else {
                 self.depot.wish(holding);
@@ -1190,6 +1244,15 @@ impl Actor {
         self.consider(&messages)
     }
 
+    /// Writes down how far everything is before it comes to a stop. That waits for the disk, and a
+    /// busy one can take longer than there is time. Then a large file would have to come again.
+    pub(super) fn note_files(&mut self) -> Result<(), StoreError> {
+        for (hash, bookmark) in self.depot.bookmarks() {
+            self.write_bookmark(hash, bookmark)?;
+        }
+        Ok(())
+    }
+
     /// Lets everything come to a stop, so that it can go on after the next start.
     pub(super) fn rest_files(&mut self) -> usize {
         self.depot.rest()
@@ -1202,11 +1265,14 @@ impl Actor {
     /// Removes files that no message needs any more, and those that are too many.
     pub(super) fn tidy_files(&mut self) -> Result<(), StoreError> {
         self.drop_orphans()?;
+        self.store.forget_dropped()?;
+        self.tidy_films()?;
         let most = bytes(self.settings.files.room);
         let usual = bytes(crate::settings::Files::default().room);
         for holding in self.store.excess(most, usual)? {
             let hash = holding.hash;
             self.give_up(holding)?;
+            self.store.note_dropped(hash)?;
             self.show_content(hash)?;
         }
         Ok(())
@@ -1243,13 +1309,25 @@ impl Actor {
                     position: position as u8,
                 };
                 news.push((of, self.info(of, file, entry.author)?));
-                if let Some(holding) = self.store.holding(file.hash)?
-                    && holding.is_settled()
+                let mut hashes = vec![file.hash];
+                // What a film looks like is a file of its own that nobody sees as one.
+                let trailer = file.film.as_ref().and_then(|film| film.trailer);
+                if trailer.is_some()
+                    && let Some(attached) = self.store.attached(of.trailer())?
                 {
-                    if holding.used < long_ago {
-                        self.store.mark_used(file.hash, now)?;
+                    let info = self.info(of.trailer(), &attached.file, entry.author)?;
+                    news.push((of.trailer(), info));
+                    hashes.push(attached.file.hash);
+                }
+                for hash in hashes {
+                    if let Some(holding) = self.store.holding(hash)?
+                        && holding.is_settled()
+                    {
+                        if holding.used < long_ago {
+                            self.store.mark_used(hash, now)?;
+                        }
+                        here.push(holding);
                     }
-                    here.push(holding);
                 }
             }
         }
@@ -1439,7 +1517,7 @@ impl Actor {
     }
 
     /// Tells what has become of something, wherever it was sent.
-    fn show_content(&self, hash: BlobHash) -> Result<(), StoreError> {
+    pub(super) fn show_content(&self, hash: BlobHash) -> Result<(), StoreError> {
         self.show_files(&self.store.attachments_of(hash)?)
     }
 
@@ -1458,6 +1536,8 @@ impl Actor {
         let own = own.map(|(_, standing)| *standing);
         let hash = file.hash;
         let holding = self.store.holding(hash)?;
+        // What was only watched goes away again, so it is not here.
+        let holding = holding.filter(|holding| holding.place != Whereabouts::Watched);
         let picked = holding.as_ref().and_then(|holding| {
             Some(Portion {
                 files: picked(holding)?.count(),
@@ -1496,10 +1576,13 @@ impl Actor {
             },
             (None, _) => FileState::Away,
         };
+        let made_room = state == FileState::Away && self.store.was_dropped(hash)?;
         Ok(FileInfo {
             state,
             picked,
             standings,
+            watched: self.watched(hash, file.size),
+            made_room,
         })
     }
 }

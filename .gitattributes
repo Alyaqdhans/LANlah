@@ -5,12 +5,20 @@
 *.ico binary
 *.icns binary
 *.ttf binary
+*.mp4 binary
 # Every byte of these matters.
+crates/lanlah-films/samples/*.?* binary
+crates/lanlah-films/samples/make.py text eol=lf diff
 crates/lanlah-seal/tests/age/* binary
 # What others have written, see vendor/README.md.
 vendor/cosmic-text/** linguist-vendored
 vendor/fontdb/** linguist-vendored
 vendor/wgpu-hal/** linguist-vendored
+vendor/ffmpeg/src/** linguist-vendored -whitespace
+vendor/ffmpeg/vulkan/** linguist-vendored -whitespace
+vendor/ffmpeg/config/** linguist-generated -whitespace
+vendor/nvenc/include/** linguist-vendored -whitespace
+vendor/amf/include/** linguist-vendored -whitespace
 assets/shaders/*.bin binary
 # Spaces at the end of a line belong to a patch.
 vendor/*.patch -whitespace

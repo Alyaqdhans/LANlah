@@ -99,6 +99,8 @@ const ALL: &[Entry] = &[
     known(Page::Files, Phrase::LargeFrom, Phrase::LargeFromHint),
     known(Page::Files, Phrase::FetchLarge, Phrase::FetchLargeHint),
     known(Page::Files, Phrase::GiveAgain, Phrase::GiveAgainHint),
+    known(Page::Files, Phrase::Films, Phrase::FilmsHint),
+    known(Page::Files, Phrase::FetchFilms, Phrase::FetchFilmsHint),
     plain(Page::Files, Phrase::Downloads),
     plain(Page::Files, Phrase::ChoosePlace),
     known(Page::Files, Phrase::Speed, Phrase::SpeedHint),
@@ -123,6 +125,7 @@ const ALL: &[Entry] = &[
         Phrase::GraphicsBackendHint,
     ),
     known(Page::Graphics, Phrase::Vsync, Phrase::VsyncHint),
+    known(Page::Graphics, Phrase::FilmsOnCard, Phrase::FilmsOnCardHint),
     known(Page::Network, Phrase::Visible, Phrase::VisibleHint),
     known(Page::Network, Phrase::Networks, Phrase::NetworksHint),
     known(

@@ -1,5 +1,7 @@
 //! Paints on textures with Direct2D.
 
+use std::sync::Arc;
+
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D_SIZE_U, D2D1_ALPHA_MODE, D2D1_ALPHA_MODE_IGNORE, D2D1_ALPHA_MODE_PREMULTIPLIED,
     D2D1_COMPOSITE_MODE, D2D1_PIXEL_FORMAT,
@@ -20,7 +22,10 @@ use crate::codec::VideoError;
 use crate::picture::Size;
 
 /// Paints on textures of one adapter.
-pub(super) struct Easel(ID2D1DeviceContext);
+pub(super) struct Easel {
+    gpu: Arc<Gpu>,
+    context: ID2D1DeviceContext,
+}
 
 /// Something to paint, or to paint on.
 pub(super) struct Sheet(ID2D1Bitmap1);
@@ -40,13 +45,16 @@ fn properties(opacity: D2D1_ALPHA_MODE, options: D2D1_BITMAP_OPTIONS) -> D2D1_BI
 }
 
 impl Easel {
-    pub(super) fn new(gpu: &Gpu) -> Result<Self, VideoError> {
+    pub(super) fn new(gpu: &Arc<Gpu>) -> Result<Self, VideoError> {
         // SAFETY: Plain calls.
         let context = unsafe {
             D2D1CreateDevice(&gpu.device.cast::<IDXGIDevice>()?, None)?
                 .CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?
         };
-        Ok(Self(context))
+        Ok(Self {
+            gpu: Arc::clone(gpu),
+            context,
+        })
     }
 
     /// A picture from memory, multiplied by its opacity already.
@@ -61,7 +69,7 @@ impl Easel {
         // SAFETY: There is as much data as the size asks for, and it is copied.
         let bitmap = unsafe {
             let data = Some(data.as_ptr().cast());
-            self.0
+            self.context
                 .CreateBitmap(size, data, stride, &raw const properties)?
         };
         Ok(Sheet(bitmap))
@@ -77,7 +85,7 @@ impl Easel {
         // texture alive.
         let bitmap = unsafe {
             let surface: IDXGISurface = texture.cast()?;
-            self.0
+            self.context
                 .CreateBitmapFromDxgiSurface(&surface, Some(&raw const properties))?
         };
         Ok(Sheet(bitmap))
@@ -101,17 +109,19 @@ impl Easel {
         place: &Matrix3x2,
         sheets: &[(&Sheet, D2D1_COMPOSITE_MODE)],
     ) -> Result<(), VideoError> {
+        let _alone = self.gpu.alone();
+        let context = &self.context;
         // SAFETY: Everything outlives the calls.
         unsafe {
-            self.0.SetTarget(&canvas.0);
-            self.0.BeginDraw();
-            self.0.SetTransform(place);
+            context.SetTarget(&canvas.0);
+            context.BeginDraw();
+            context.SetTransform(place);
             for (sheet, mode) in sheets {
                 let quality = D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR;
-                self.0.DrawImage(&sheet.0, None, None, quality, *mode);
+                context.DrawImage(&sheet.0, None, None, quality, *mode);
             }
-            let result = self.0.EndDraw(None, None);
-            self.0.SetTarget(None);
+            let result = context.EndDraw(None, None);
+            context.SetTarget(None);
             Ok(result?)
         }
     }

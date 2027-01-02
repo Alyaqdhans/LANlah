@@ -2,13 +2,11 @@
 
 use std::sync::Arc;
 
-use windows::Win32::Graphics::Direct3D11::{
-    D3D11_BIND_RENDER_TARGET, ID3D11Texture2D, ID3D11VideoProcessorOutputView,
-};
+use windows::Win32::Graphics::Direct3D11::{D3D11_BIND_RENDER_TARGET, ID3D11Texture2D};
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 
 use super::gpu::{Desk, Gpu, Texture};
-use super::scaler::Scaler;
+use super::scaler::{Scaler, Target};
 use crate::codec::VideoError;
 use crate::picture::{Pixels, Size};
 
@@ -25,7 +23,7 @@ pub(crate) struct Press {
 struct Small {
     scaler: Scaler,
     texture: ID3D11Texture2D,
-    view: ID3D11VideoProcessorOutputView,
+    target: Target,
 }
 
 impl Press {
@@ -36,7 +34,7 @@ impl Press {
             let texture = gpu.texture(to, format, D3D11_BIND_RENDER_TARGET.0)?;
             let scaler = Scaler::new(&gpu, from, to, to, format)?;
             Ok(Small {
-                view: scaler.target(&texture)?,
+                target: scaler.target(&texture)?,
                 scaler,
                 texture,
             })
@@ -67,7 +65,7 @@ impl Press {
     ) -> Result<T, VideoError> {
         let texture = match &self.small {
             Some(small) => {
-                small.scaler.run(picture, &small.view)?;
+                small.scaler.run(picture, &small.target)?;
                 &small.texture
             }
             None => &picture.inner,

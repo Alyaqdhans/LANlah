@@ -27,7 +27,7 @@ use crate::render;
 use crate::splash;
 use crate::ui::i18n::{Counted, Phrase};
 use crate::ui::opening;
-use crate::ui::sign::{self, Mood, Paint};
+use crate::ui::sign::{self, Call, Mood, Paint};
 
 /// How long a window that comes back has to be there before the logo appears instead. Many
 /// graphics cards do not need that long.
@@ -387,12 +387,22 @@ impl App {
     /// How things are, for everybody who only looks at the icon.
     fn mood(&self) -> Mood {
         let mut people = self.people.values();
-        let own = self.voice.voices.own;
         let voices = &self.voice.voices;
+        let call = voices.own.map(|_| {
+            if voices.is_deafened {
+                Call::Deaf
+            } else if voices.is_muted {
+                Call::Muted
+            } else if self.voice.is_talking {
+                Call::Talking
+            } else {
+                Call::Open
+            }
+        });
         Mood {
             has_news: self.unread() > 0,
             is_alone: !people.any(|person| person.availability().is_some()),
-            is_heard: own.map(|_| !voices.is_muted && !voices.is_deafened),
+            call,
         }
     }
 
@@ -405,6 +415,7 @@ impl App {
             line: colors.line,
             head: colors.ink,
             grey: colors.muted,
+            heard: colors.heard(),
         }
     }
 
@@ -479,9 +490,19 @@ impl App {
             0 => None,
             unread => Some(Counted::NewMessages.say(self.ui.lang, unread as usize)),
         };
+        let voices = &self.voice.voices;
+        let off = if voices.is_deafened {
+            Some(Phrase::SoundIsOff)
+        } else if voices.is_muted {
+            Some(Phrase::MicrophoneIsOff)
+        } else {
+            None
+        };
+        let off = off.filter(|_| voices.own.is_some());
         let lines = std::iter::once("LANlah".to_owned());
-        let lines: Vec<_> = lines.chain(news).chain(self.voice_name()).collect();
-        lines.join("\n")
+        let lines = lines.chain(news).chain(self.voice_name());
+        let lines = lines.chain(off.map(|phrase| self.ui.say(phrase).to_owned()));
+        lines.collect::<Vec<_>>().join("\n")
     }
 
     /// What can be done without the window.
@@ -683,6 +704,8 @@ impl App {
         self.desktop.has_window = false;
         self.is_focused = false;
         self.show.filled = None;
+        self.leave_film();
+        self.end_cutting();
         self.files.viewed = None;
         self.leave_inside();
         self.dialog = None;

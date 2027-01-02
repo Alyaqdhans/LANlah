@@ -24,11 +24,12 @@ The line isn't decoration. It shows you how the connection is doing:
 | It swings below a letter | This is who you hear |
 | It comes back below the people, and a screen hangs from it | Someone is sharing their screen |
 | A file or a picture stands on it | You have it. While it's on its way, the line is as long as the part that has arrived |
+| A video stands on it, and a ball rolls along | The line is its time. What you've seen is solid, and what has arrived is a little stronger than the rest |
 | It's plucked again and again | Someone is calling, or being called |
 
 ## Letters instead of pictures
 
-People are shown as the first letter of their name. There are no frames, circles or status dots around it, and no colour per person. Groups have an emoji that's drawn in the colour of the text.
+People are shown as the first letter of their name, in the colour they've chosen for their own line. That way you find someone before you've read a name, and nobody is given a colour they didn't pick. There are no frames, circles or status dots around it. The letter of someone who's offline is grey, and so is that of someone who's muted in a call: how things are comes before who it is. Groups have an emoji that's drawn in the colour of the text.
 
 Size shows how much attention something needs: the open conversation is the largest row, unread ones come next, and everything else is a single line. The largest row doubles as the title, so no name appears twice.
 
@@ -42,11 +43,13 @@ People in a call stand next to each other above the page. The list shows the sam
 
 ## Messages
 
-Everyone stands on the same side, so you read from top to bottom without looking for the next message. Letter, name and time come first, and your own letter has the colour of the line. Whatever follows within a few minutes shows its time only while the pointer is on it. Calls, votes and deleted messages begin at the same edge as the words.
+Everyone stands on the same side, so you read from top to bottom without looking for the next message. Letter, name and time come first. Whatever follows within a few minutes shows its time only while the pointer is on it. Calls, votes and deleted messages begin at the same edge as the words.
 
 ## Colours
 
-There's still one ink and one line. Next to them, five colours each mean one thing everywhere: green says yes or is done, red says no, ends or deletes, violet shares, blue is something to look at or listen to, and yellow wants attention or is something you've marked. No colour is ever the only sign, and violet gives way to another shade if the line is too close to it.
+There's still one ink and one line. Next to them, five colours each mean one thing everywhere: green says yes or is done, red says no, ends or deletes, purple shares, blue is something to look at or listen to, and yellow wants attention or is something you've marked. No colour is ever the only sign. Purple lies between cobalt and rose, as far from both as it can be, so nobody's letter looks as if they were sharing something.
+
+There are ten colours for a line, all of them equally strong, so no letter is louder than the others. Each can be told from the other nine, and from the grey of whoever is offline. A test makes sure of that.
 
 Colour says what something **is**, or what an answer means. Whatever can merely be **done** is grey: one coloured icon in a menu of grey ones looks like a mistake. The only exception is red for what deletes or ends something.
 
@@ -56,7 +59,7 @@ Whatever can be pressed has an edge that reaches a contrast of 3 : 1, on every b
 
 ## Shared screens
 
-The letter of whoever shares a screen is violet, and nothing else: a frame around it would be one line too many. Pressing the letter watches. A small violet circle stands on the line next to it, the only one there is. It appears under the pointer and leads to the details, and at your own letter it stays and counts who's watching. As long as nobody has decided, there's also a block at the end of the line, because watching is the next step for most people.
+The letter of whoever shares a screen is purple, and nothing else: a frame around it would be one line too many. Pressing the letter watches. A small purple circle stands on the line next to it, the only one there is. It appears under the pointer, counts who's watching and lists them when it's pressed, and at your own letter it stays. Everything technical is behind a right click, where whoever looks for it finds it. As long as nobody has decided, there's also a block at the end of the line, because watching is the next step for most people.
 
 A shared screen is a projection screen. It's lowered from the line that people stand on, with a rod at its lower edge. The rod is the control: pull it to make the picture larger or smaller, or push it all the way up to roll it up. The name of the person sharing is below, like everywhere else.
 
@@ -71,6 +74,10 @@ Choosing what to share looks the same in small: everything you can share hangs f
 Whatever you have stands on a line, just like people who are online. A file that's on its way has a grey line, and the copper reaches as far as the part that has arrived. A file you don't have stands on a grey line that ends with the word **Download**, because nobody should have to guess that a name can be pressed. There's no box around a file. Whatever you can do with it is at the end of its line.
 
 A picture has its final size from the start, and its colours are already there, so nothing jumps when it arrives. It has no frame and no rounded corners.
+
+A video stands on its line too, and there the line is time. The ball from the logo sits on it with a play sign inside, because a line alone doesn't say that there's something to play. Once it plays, the ball gets small and rolls along. What happens at a place rises out of the line as a small picture, in the same bubble as every other explanation. Time runs from left to right in Arabic as well, as in every other player, so this is the only line that isn't mirrored.
+
+To cut a video, all of it stands on the line in small, and the line rises at both ends of the part, like a clamp around it. The rest fades. Whoever holds an end still gets closer, because nobody can hit a second in an hour.
 
 If something arrives within a moment, nothing is said about it. Only if it takes longer does a line of text tell you how it's going.
 
@@ -112,11 +119,11 @@ Anything that comes from a plugin says so. Below a card you see which plugin dre
 
 ## Outside the window
 
-The tray icon is the L of the line with a person standing on it, drawn for every size and in the colours the user has chosen. It shows you how things are without a number: its two colours trade places when there's something new, both turn grey when nobody can be reached, the line swings during a call, and the person is hollow while you're muted. Where the system draws something for LANlah, such as a title bar, a menu or a notification, it looks like LANlah as far as the system allows, and otherwise like the system. It never pretends to be something else.
+The tray icon is the L of the line with a person standing on it, drawn for every size and in the colours the user has chosen. It shows you how things are without a number: its two colours trade places when there's something new, and both turn grey when nobody can be reached. During a call, the line is what you hear, and the person on it is you. The line swings, and lies still when you've turned the sound off. While others hear you it swings further and turns green, or white where green wouldn't stand out. The person is hollow while you're muted. Where the system draws something for LANlah, such as a title bar, a menu or a notification, it looks like LANlah as far as the system allows, and otherwise like the system. It never pretends to be something else.
 
 ## Two colours
 
-Text and the line. Every other shade is mixed from these and the background. In the light theme, dark text is on a light sheet, and in the dark theme it's the other way round. Red and green only appear where something failed or worked, and below a letter, where they say whether someone is there. The colours people send are their own: emoji stay colourful in messages.
+Text and the line. Every other shade is mixed from these and the background. In the light theme, dark text is on a light sheet, and in the dark theme it's the other way round. Red and green only appear where something failed or worked, and below a letter, where they say whether someone is there. The colours of people are their own: those of their letters, and those of the emoji they send.
 
 The background has a trace of green, like old copper. There are four others, down to pure black, which lets the pixels of an OLED screen rest. By day, black is white. Menus and dialogs have a shade of their own, so you can always tell them from what they lie on.
 
@@ -165,13 +172,19 @@ Everything that moves is a spring that can be interrupted at any time and keeps 
 | Coloured pieces move along the lines in its details | which parts go from whom to whom |
 | A picture fades in from its colours | that all of it is here now |
 | A shared screen is lowered, follows your hand on its rod, and is rolled up | that someone is sharing something, and that you decide how large it is |
-| A gust blows violet across a letter | who has just started to share |
-| A small circle rises out of the line next to a violet letter | how many are watching, and where the details are |
+| A gust blows purple across a letter | who has just started to share |
+| A small circle rises out of the line next to a purple letter | how many are watching, and where to see who |
 | The line sweeps up like a sail, pulls the settings with it, and leaves at the top. When they close, it comes down again | that everything else is still there, below them |
+| A chat sinks into its line, which runs back and takes it along. Then the line is drawn to the people who are around, and they come out of it | that you're leaving the chat, and where it went |
+| The letter and the name of a row grow when it's opened, while those of the last one shrink | that it's still the same chat |
+| The microphone and the headphones go up from your name into the row of a call, and come down again when it's over | that they're the same two, and work in both places |
+| The line is cut where someone stood. A few crumbs fly up and fall, the colour drains from their letter, and it closes again | that they're gone |
+| The line is drawn to someone who isn't there. Once it has arrived, it breaks, and its ends swing | that nobody can answer |
+| Its ends meet again, and the dots that waited run off along it | that they're back, and that they get what you wrote |
 
-The window is only drawn like that when LANlah starts. It takes a second and a half and never makes you wait: everything has its place and works from the first frame, and any key or click ends it. It has a switch of its own.
+The whole window is only drawn like that when LANlah starts. It takes a second and a half and never makes you wait: everything has its place and works from the first frame, and any key or click ends it. It has a switch of its own. Between a chat and the start page, only the page does the same, almost three times as fast.
 
-What never moves: anything when a screen opens later on, text while you're reading it, and everything once "Movement" is switched off in the settings. Nothing is drawn while nothing moves. Things that swing by themselves for hours are drawn less often than things that follow your finger, and very rarely while another window is in front.
+What never moves: text while you're reading it, and everything once "Movement" is switched off in the settings. Nothing is drawn while nothing moves. Things that swing by themselves for hours are drawn less often than things that follow your finger, and very rarely while another window is in front.
 
 **Nothing appears or disappears out of nowhere,** and nothing covers something you're reading. The strip below the line is there for everything that wants to be noticed for a moment: who's typing, how many hands are raised, that something was saved. Menus and dialogs end on the line, so they never cover it. For the application, anything that closes is gone immediately, so nobody waits for it. Only its last picture stays for a sixth of a second, and is rolled up ([`ghosts.rs`](../crates/lanlah-app/src/ui/ghosts.rs)).
 
@@ -184,4 +197,5 @@ What never moves: anything when a screen opens later on, text while you're readi
 3. Put the next step at the end of the line, as a `Block`.
 4. Open menus and dialogs where the pointer is, with `Floating`.
 5. Never use colour alone. Always say it with a word or a shape as well.
-6. Look at it in English and Arabic, light and dark, and in a small window: `python scripts/tour.py` takes all the pictures.
+6. Icons, arrows and hints say how things are now, never what a press would do. An arrow points down while its menu is closed, and up while it's open. Only play, pause and full screen on videos look like in every other player.
+7. Look at it in English and Arabic, light and dark, and in a small window: `python scripts/tour.py` takes all the pictures.

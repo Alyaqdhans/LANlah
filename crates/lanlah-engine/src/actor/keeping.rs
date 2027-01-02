@@ -73,6 +73,7 @@ impl Actor {
             size: self.store.size()?,
             kept: self.store.size_of(Whereabouts::Kept)?,
             saved: self.store.size_of(Whereabouts::Saved)?,
+            watched: self.size_of_films()?,
             usage: self.store.usage()?,
         })));
         Ok(())

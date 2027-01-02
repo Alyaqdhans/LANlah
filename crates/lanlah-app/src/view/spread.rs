@@ -9,17 +9,17 @@ use lanlah_engine::wire::file::{AttachmentId, Held};
 use lanlah_engine::wire::op::Attachment;
 use lanlah_engine::{FileDetails, Handover, Partner};
 
+use super::unfolds;
 use crate::app::files::Action;
 use crate::app::{App, Message};
 use crate::ui::controls::{Side, tip};
 use crate::ui::flow::Flow;
 use crate::ui::i18n::{self, Counted, Phrase};
-use crate::ui::icon::Icon;
 use crate::ui::line::Line;
 use crate::ui::parts::{Parts, share};
 use crate::ui::theme::{MEDIUM, MONO, size};
 use crate::ui::tile::{Look, Tile};
-use crate::ui::{Element, Ui, icons};
+use crate::ui::{Element, Ui};
 
 /// The widest it becomes.
 const WIDTH: f32 = 420.0;
@@ -57,12 +57,7 @@ pub(super) fn handle<'a>(
 ) -> Element<'a, Message> {
     let ui = &app.ui;
     let is_open = app.shows_details(of, is_picture);
-    let arrow: Icon = if is_open {
-        icons::CHEVRON_UP
-    } else {
-        icons::CHEVRON_DOWN
-    };
-    let arrow = arrow.view(14.0, ui.colors.muted);
+    let arrow = unfolds(is_open).view(14.0, ui.colors.muted);
     let content = ui.row([amount.into(), arrow.into()]).spacing(3.0);
     let tile = Tile::new(content, Look::row(&ui.colors))
         .padding([3.0, 4.0])

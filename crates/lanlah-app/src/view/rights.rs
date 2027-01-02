@@ -10,7 +10,7 @@ use lanlah_engine::wire::id::{ConversationId, PeerId};
 use lanlah_engine::wire::order::{Order, Right, Rights, RoleId};
 use lanlah_engine::{Charter, Decree, Effect, Moment, Reason};
 
-use super::{Deed, describe, nothing};
+use super::{Deed, describe, letter_of, nothing, unfolds};
 use crate::app::chat::Chat;
 use crate::app::dialog::{self, Question};
 use crate::app::rights::{self, About, Action, Change, Page, SECTIONS, Span, Standing, Way};
@@ -22,7 +22,6 @@ use crate::ui::flow::Flow;
 use crate::ui::fold::{Fold, named};
 use crate::ui::i18n::{self, Counted, Phrase};
 use crate::ui::icon::Icon;
-use crate::ui::letter::Letter;
 use crate::ui::line::Line;
 use crate::ui::list::{self, List};
 use crate::ui::orders;
@@ -486,11 +485,7 @@ fn decrees<'a>(app: &'a App, chat: &'a Chat, page: &Page) -> Items<'a> {
     let count = Line::new(i18n::number(count as u64))
         .size(size::SMALL)
         .color(ui.colors.muted);
-    let fold = if page.shows_decrees {
-        icons::CHEVRON_UP
-    } else {
-        icons::CHEVRON_DOWN
-    };
+    let fold = unfolds(page.shows_decrees);
     let fold = container(fold.view(17.0, ui.colors.muted)).center_x(MARK);
     let parts = [
         heading(ui, Phrase::DecidedTitle).into(),
@@ -731,10 +726,7 @@ pub(super) fn hands(app: &App, group: ConversationId) -> Element<'_, Message> {
         let not_now = act(Action::Lower(group, peer));
         let allow = Action::Let(group, peer, hand.wants, Some(true), span(hand.wants));
         let row = ui.row([
-            Letter::person(ui, &name, 28.0)
-                .width(34.0)
-                .grounded()
-                .into(),
+            letter_of(app, peer, 28.0).width(34.0).grounded().into(),
             texts.into(),
             verdict(
                 ui,

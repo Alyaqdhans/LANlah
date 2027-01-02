@@ -103,6 +103,8 @@ pub struct Rules {
     pub room: Option<u32>,
     /// From which size on a file is only sent once, in mebibytes.
     pub large: Option<u32>,
+    /// Whether the last messages stay, however old they are.
+    pub last: Option<bool>,
 }
 
 impl Rules {
@@ -117,6 +119,7 @@ impl Rules {
                 Matter::Rule(rule @ Rule::Keep(_)) => rules.keep = Keep::from_rule(rule),
                 Matter::Rule(Rule::Room(mebibytes)) => rules.room = Some(mebibytes),
                 Matter::Rule(Rule::Large(mebibytes)) => rules.large = Some(mebibytes),
+                Matter::Rule(Rule::Last(stay)) => rules.last = Some(stay),
                 _ => {}
             }
         }

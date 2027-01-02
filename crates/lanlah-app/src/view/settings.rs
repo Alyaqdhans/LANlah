@@ -9,13 +9,13 @@ use std::sync::OnceLock;
 
 use iced::alignment::Horizontal;
 use iced::widget::{Column, Space, Stack, container};
-use iced::{Bottom, Fill};
+use iced::{Bottom, Fill, Size};
 use lanlah_engine::settings::{Bridging, Clock, Density, Language, Made, Sheet, Theme, Wire};
 use lanlah_engine::{Network, VERSION};
 
 use super::{
-    HEAD, INDENT, bridge, connections, desktop, field, filing, is_narrow, is_tight, keeping, keys,
-    menus, network_label, plugins, showing, sound,
+    HEAD, INDENT, bridge, connections, desktop, field, filing, is_menu, is_narrow, is_tight,
+    keeping, keys, menus, network_label, plugins, showing, sound, unfolds,
 };
 use crate::app::finding;
 use crate::app::looks::Offered;
@@ -29,7 +29,9 @@ use crate::ui::controls::{
 };
 use crate::ui::field::{Draft, Enter};
 use crate::ui::floating::{Floating, Place};
+use crate::ui::flow::Flow;
 use crate::ui::fold::named;
+use crate::ui::grow::{Growth, Rank};
 use crate::ui::i18n::{self, Phrase};
 use crate::ui::icon::Icon;
 use crate::ui::letter::Letter;
@@ -37,7 +39,7 @@ use crate::ui::line::Line;
 use crate::ui::list::{Key, List, Target, key_of};
 use crate::ui::logo::Logo;
 use crate::ui::pile::Pile;
-use crate::ui::sample::Sample;
+use crate::ui::sample::{self, Sample};
 use crate::ui::switchboard::{Contact, EDGE, FOOT, Socket, Switchboard};
 use crate::ui::theme::{DISPLAY, MEDIUM, MONO, NAME, size};
 use crate::ui::tile::{Look, Tile};
@@ -180,13 +182,16 @@ fn pages<'a>(ui: &Ui, current: Option<Page>) -> Vec<(Key, Element<'a, Message>)>
                 ui.colors.muted
             };
             let icon = container(page.icon().view(18.0, color)).center_x(22.0);
-            let row = ui.row([icon.into(), label.fill(ui.start()).into()]);
+            let growth = Growth::default();
+            let label = growth.name(ui, label.fill(ui.start()));
+            let row = ui.row([icon.into(), label]);
             let row = Tile::new(row.spacing(13.0), Look::row(&ui.colors))
                 .height(height)
                 .padding([0.0, 22.0])
                 .width(Fill)
                 .on_press(Message::Preferences(Action::Open(*page)));
-            rows.push((*page as Key, row.into()));
+            let rank = if is_current { Rank::Open } else { Rank::Quiet };
+            rows.push((*page as Key, growth.row(rank, row)));
         }
     }
     rows
@@ -423,6 +428,7 @@ fn profile<'a>(app: &'a App, form: &Form) -> Sections<'a> {
     };
     let written = app.draft(FieldName::Name).map(Draft::text);
     let letter = Letter::person(ui, &written.unwrap_or_default(), 104.0)
+        .color(ui.colors.line)
         .standing(ui, Some(app.availability))
         .hug();
     let name = input(FieldName::Name, Phrase::YourNameHint, 1, size::TITLE);
@@ -610,13 +616,18 @@ fn wire_name(app: &App, wire: Wire) -> String {
         Wire::Cobalt => Phrase::WireCobalt,
         Wire::Jade => Phrase::WireJade,
         Wire::Rose => Phrase::WireRose,
+        Wire::Turquoise => Phrase::WireTurquoise,
+        Wire::Sky => Phrase::WireSky,
+        Wire::Olive => Phrase::WireOlive,
+        Wire::Clay => Phrase::WireClay,
     };
     app.ui.say(phrase).to_owned()
 }
 
-/// A piece of every colour the line can have.
+/// Every colour the line can have, with the letter that others see in it.
 fn wires(app: &App) -> Element<'_, Message> {
     let ui = &app.ui;
+    let name = app.name(app.me);
     let added = app.worn.line(ui.colors.is_dark());
     // Without the colours that it belongs to, the line is the usual one.
     let chosen = match app.settings.appearance.wire {
@@ -629,15 +640,29 @@ fn wires(app: &App) -> Element<'_, Message> {
         .into_iter()
         .chain(own);
     let pieces = all.map(|(wire, color)| {
-        let piece = Sample::new(color, wire == chosen);
+        let letter = Letter::person(ui, &name, 23.0).width(sample::LENGTH);
+        let piece = Column::new()
+            .push(letter.grounded().color(color))
+            .push(Sample::new(color, wire == chosen));
         let tile = Tile::new(piece, Look::default()).on_press(change(Change::Wire(wire)));
         // Below them there is nothing that could be covered.
         tip(ui, tile, wire_name(app, wire), Side::Bottom)
     });
-    let pieces = ui.row(pieces).spacing(10.0);
-    let name = wire_name(app, chosen);
+    let pieces = Flow::new(ui, pieces.collect(), Size::new(10.0, 8.0));
+    // Nobody else has the colours that a plugin brings along.
+    let hint = if chosen == Wire::Added {
+        Phrase::WireOnlyHere
+    } else {
+        Phrase::WireForAll
+    };
+    let hint = i18n::tell(ui.lang, hint, &wire_name(app, chosen), "");
     let title = Phrase::WireColor;
-    named(title, beside(app, ui.say(title), Some(&name), pieces))
+    let content = Column::new()
+        .push(texts(ui, ui.say(title), Some(&hint)))
+        .push(pieces)
+        .spacing(10.0)
+        .align_x(ui.start());
+    named(title, spaced(content))
 }
 
 /// Fonts that plugins offer, or ours. Without any, there is nothing to choose.
@@ -774,7 +799,9 @@ fn graphics(app: &App) -> Sections<'_> {
             choices = choices.push(container(text.fill(ui.start())).padding([12.0, 0.0]));
         }
         Some(adapters) => {
-            choices = choices.extend(adapters.iter().map(|gpu| {
+            let used = current.as_ref().map(|gpu| &gpu.adapter);
+            let adapters = render::offered(adapters, [graphics.adapter.as_ref(), used]);
+            choices = choices.extend(adapters.map(|gpu| {
                 let is_used = current
                     .as_ref()
                     .is_some_and(|c| render::same_adapter(&c.adapter, &gpu.adapter));
@@ -789,16 +816,17 @@ fn graphics(app: &App) -> Sections<'_> {
     sections.push(choices.into());
 
     let label = menus::backend_label(ui, graphics.backend);
+    let is_open = is_menu(app, &Menu::Backend);
     let backend = ui
         .row([
             Line::new(label).font(MEDIUM).into(),
-            icons::CHEVRON_DOWN.inherit(17.0).into(),
+            unfolds(is_open).inherit(17.0).into(),
         ])
         .spacing(8.0);
     let backend = Tile::new(backend, Look::word(&ui.colors))
         .height(36.0)
         .centered()
-        .selected(matches!(app.menu, Some((Menu::Backend, _))))
+        .selected(is_open)
         .on_press_at(|area| Message::OpenMenu(Menu::Backend, Place::Beside(area)));
     sections.extend([
         Space::new().height(18.0).into(),
@@ -814,6 +842,13 @@ fn graphics(app: &App) -> Sections<'_> {
             Some(Phrase::VsyncHint),
             graphics.vsync,
             Change::Vsync,
+        ),
+        toggle(
+            ui,
+            Phrase::FilmsOnCard,
+            Some(Phrase::FilmsOnCardHint),
+            graphics.films,
+            Change::FilmsOnCard,
         ),
     ]);
     sections

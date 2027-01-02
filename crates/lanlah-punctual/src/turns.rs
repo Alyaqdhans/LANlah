@@ -10,7 +10,8 @@ pub enum Turn {
     /// Before other programs: whatever somebody waits for and takes no time, like packets and
     /// pictures that the graphics adapter works on.
     Early,
-    /// Before everything else: sound, which is needed every 10 ms.
+    /// Before everything else, and exactly when it is time: sound, which is needed every 10 ms. Only
+    /// for threads that take next to no time, and never for a moment only.
     First,
 }
 
@@ -63,21 +64,92 @@ mod system {
 #[cfg(target_os = "macos")]
 mod system {
     use libc::qos_class_t;
+    use mach2::mach_time::{mach_timebase_info, mach_timebase_info_data_t};
+    use mach2::thread_policy::{
+        THREAD_TIME_CONSTRAINT_POLICY, THREAD_TIME_CONSTRAINT_POLICY_COUNT, thread_policy_get,
+        thread_policy_set, thread_time_constraint_policy,
+    };
 
     use super::Turn;
+
+    /// Whoever goes first is woken about so often, in nanoseconds,
+    const PERIOD: u64 = 10_000_000;
+    /// needs the processor for no longer than this every time,
+    const WORK: u64 = 4_000_000;
+    /// and has to be done after this time.
+    const END: u64 = 8_000_000;
 
     pub(super) fn set(turn: Turn) -> bool {
         let class = match turn {
             Turn::Late => qos_class_t::QOS_CLASS_UTILITY,
             Turn::Usual => qos_class_t::QOS_CLASS_DEFAULT,
             Turn::Early => qos_class_t::QOS_CLASS_USER_INITIATED,
+            Turn::First if promise() => return true,
             Turn::First => qos_class_t::QOS_CLASS_USER_INTERACTIVE,
         };
         // SAFETY: Only changes a property of the current thread.
         unsafe { libc::pthread_set_qos_class_self_np(class, 0) == 0 }
     }
 
+    /// Makes the current thread one of those that have to keep up with something real, as all
+    /// programs for music do. The system collects the timers of all others to save power: whoever
+    /// wants to wait for 16 ms is woken up to 4 ms later than that, and even 64 ms if the system
+    /// takes the program for something in the background. For these it is a twentieth of a
+    /// millisecond. There is no way back for the thread.
+    fn promise() -> bool {
+        let mut base = mach_timebase_info_data_t { numer: 0, denom: 0 };
+        // SAFETY: Only writes to the value, which outlives the call.
+        if unsafe { mach_timebase_info(&raw mut base) } != 0 || base.numer == 0 {
+            return false;
+        }
+        let ticks = |time: u64| (time * u64::from(base.denom) / u64::from(base.numer)) as u32;
+        let mut policy = thread_time_constraint_policy {
+            period: ticks(PERIOD),
+            computation: ticks(WORK),
+            constraint: ticks(END),
+            preemptible: 1,
+        };
+        // SAFETY: The system only reads the value, which is as large as it says and outlives the
+        // call, and it only changes a property of the current thread.
+        let result = unsafe {
+            thread_policy_set(
+                libc::pthread_mach_thread_np(libc::pthread_self()),
+                THREAD_TIME_CONSTRAINT_POLICY,
+                (&raw mut policy).cast(),
+                THREAD_TIME_CONSTRAINT_POLICY_COUNT,
+            )
+        };
+        result == 0
+    }
+
+    /// Whether the current thread is one of those.
+    fn has_promised() -> bool {
+        let mut policy = thread_time_constraint_policy {
+            period: 0,
+            computation: 0,
+            constraint: 0,
+            preemptible: 0,
+        };
+        let (mut count, mut is_usual) = (THREAD_TIME_CONSTRAINT_POLICY_COUNT, 0);
+        // SAFETY: All pointers lead to variables that outlive the call, and the count says how large
+        // the first one is.
+        let result = unsafe {
+            thread_policy_get(
+                libc::pthread_mach_thread_np(libc::pthread_self()),
+                THREAD_TIME_CONSTRAINT_POLICY,
+                (&raw mut policy).cast(),
+                &raw mut count,
+                &raw mut is_usual,
+            )
+        };
+        // For all others, the system says what is usual.
+        result == 0 && is_usual == 0
+    }
+
     pub(super) fn get() -> Option<Turn> {
+        if has_promised() {
+            return Some(Turn::First);
+        }
         let (mut class, mut distance) = (qos_class_t::QOS_CLASS_UNSPECIFIED, 0);
         // SAFETY: Both pointers lead to variables that outlive the call.
         let result = unsafe {
@@ -159,5 +231,29 @@ mod tests {
     fn threads_can_go_first() {
         assert_eq!(turn_after(Turn::Early), Some(Turn::Early));
         assert_eq!(turn_after(Turn::First), Some(Turn::First));
+    }
+
+    /// On the computers that run these tests, everything else is woken more than 30 ms late.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn whoever_goes_first_is_woken_in_time() {
+        use std::thread;
+        use std::time::{Duration, Instant};
+
+        const BREAK: Duration = Duration::from_millis(16);
+
+        let wait = |_| {
+            let start = Instant::now();
+            thread::park_timeout(BREAK);
+            start.elapsed()
+        };
+        let look = move || {
+            Turn::First.take();
+            let mut waits: Vec<_> = (0..40).map(wait).collect();
+            waits.sort_unstable();
+            waits[20]
+        };
+        let usual = thread::spawn(look).join().expect("it does not panic");
+        assert!(usual < BREAK + Duration::from_millis(6), "{usual:?}");
     }
 }

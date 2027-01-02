@@ -22,6 +22,9 @@ pub enum Whereabouts {
     Kept,
     /// The user wanted to have it in one of their folders, where it belongs to them.
     Saved,
+    /// The user has only watched it. LANlah keeps what has come of it for a while, so nothing has to
+    /// come twice. Versions before 1.1.0 take it for an original, which they never touch.
+    Watched,
 }
 
 impl Whereabouts {
@@ -30,6 +33,7 @@ impl Whereabouts {
             Self::Own => 0,
             Self::Kept => 1,
             Self::Saved => 2,
+            Self::Watched => 3,
         }
     }
 
@@ -37,6 +41,7 @@ impl Whereabouts {
         match code {
             1 => Self::Kept,
             2 => Self::Saved,
+            3 => Self::Watched,
             _ => Self::Own,
         }
     }
@@ -183,13 +188,13 @@ pub struct Attached {
     pub file: Attachment,
 }
 
-/// Notes which files belong to a message.
+/// Notes which files belong to a message, together with the trailers of films.
 pub(crate) fn attach(db: &Connection, row: i64, message: &Message) -> Result<()> {
-    for (position, file) in message.attachments.iter().enumerate() {
+    for (position, file) in message.files() {
         db.prepare_cached(
             "INSERT OR REPLACE INTO attachment (message, position, hash) VALUES (?1, ?2, ?3)",
         )?
-        .execute(params![row, position as i64, file.hash.as_bytes()])?;
+        .execute(params![row, position, file.hash.as_bytes()])?;
     }
     Ok(())
 }
@@ -243,19 +248,18 @@ impl Store {
         let Some((conversation, author, place, time, tail)) = found else {
             return Ok(None);
         };
-        let Some(Body::Posted(mut message)) = Body::read(&tail) else {
+        let Some(Body::Posted(message)) = Body::read(&tail) else {
             return Err(StoreError::Damaged);
         };
-        let position = usize::from(of.position);
-        if position >= message.attachments.len() {
-            return Err(StoreError::Damaged);
-        }
+        let mut files = message.files();
+        let file = files.find(|(position, _)| *position == of.position);
+        let (_, file) = file.ok_or(StoreError::Damaged)?;
         Ok(Some(Attached {
             conversation: ConversationId::from_bytes(conversation),
             place: Timestamp::from_raw(place as u64),
             author: PeerId::from_bytes(author),
             time: Timestamp::from_raw(time as u64),
-            file: message.attachments.swap_remove(position),
+            file,
         }))
     }
 
@@ -323,6 +327,48 @@ impl Store {
                 holding.picked.as_ref().map(|picked| picked.size as i64),
                 holding.picked.as_ref().is_some_and(|picked| picked.is_here),
             ])?;
+        self.db
+            .prepare_cached("DELETE FROM dropped WHERE hash = ?1")?
+            .execute([holding.hash.as_bytes()])?;
+        Ok(())
+    }
+
+    /// Notes that a file was here and has made room for others, so that its messages can say so.
+    /// That is over as soon as it is here again.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be written.
+    pub fn note_dropped(&mut self, hash: BlobHash) -> Result<()> {
+        self.db
+            .prepare_cached("INSERT OR IGNORE INTO dropped (hash) VALUES (?1)")?
+            .execute([hash.as_bytes()])?;
+        Ok(())
+    }
+
+    /// Whether a file was here and has made room for others.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be read.
+    pub fn was_dropped(&self, hash: BlobHash) -> Result<bool> {
+        Ok(self
+            .db
+            .prepare_cached("SELECT 1 FROM dropped WHERE hash = ?1")?
+            .exists([hash.as_bytes()])?)
+    }
+
+    /// Nobody asks any more about files whose messages are gone as well.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be written.
+    pub fn forget_dropped(&mut self) -> Result<()> {
+        self.db.execute(
+            "DELETE FROM dropped WHERE NOT EXISTS (
+                 SELECT 1 FROM attachment WHERE attachment.hash = dropped.hash)",
+            [],
+        )?;
         Ok(())
     }
 
@@ -409,6 +455,16 @@ impl Store {
                 })
             })?
             .collect::<Result<_, _>>()?)
+    }
+
+    /// Everything that the user has only watched, what was watched last first.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be read.
+    pub fn watched(&self) -> Result<Vec<Holding>> {
+        let code = Whereabouts::Watched.code();
+        self.holdings_where(&format!("place = {code} ORDER BY used DESC, hash"))
     }
 
     /// How many bytes all files in some kind of place take, whether or not they have arrived

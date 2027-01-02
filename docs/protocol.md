@@ -86,6 +86,8 @@ Each side opens one stream for control messages and sends its number, 0. After t
 | `Known` | Everyone in the groups that both are in, and when each of them wrote the [name](#names) that the sender knows. Since version 1.0.0 |
 | `Names` | Names, signed by the people they belong to. Since version 1.0.0 |
 | `Bridge` | Something about a way to a third person, through [someone in the middle](#through-someone-else). Since version 1.0.0 |
+| `Watchers` | Who's watching what the sender is sharing, up to 128 people. It follows `Show`, empty at first, and comes again when someone starts or stops watching, at most once a second. Since version 1.1.0 |
+| `Tint` | The colour of the sender's line, as a number. Others give it to the sender's letter. It follows `Hello`, and comes again when the sender chooses another one: 0 copper, 1 silver, 2 brass, 3 cobalt, 4 jade, 5 rose, 6 turquoise, 7 sky, 8 olive, 9 clay. Whoever doesn't know a number shows the letter in the colour of the text. Since version 1.1.0 |
 
 `Contacts` turns a network without broadcasts into a full mesh: it's enough to know one person. Only people who have agreed to be found are introduced.
 
@@ -230,6 +232,14 @@ From 100 MiB, or whatever a group has [agreed on](#votes), a file is only sent o
 
 The note that a file is only sent once is between the body of a message and its [links](#the-chain), so versions before 0.5.0 can still read the message. They don't show files.
 
+### Videos
+
+Since version 1.1.0, a message also says what a video is like: how long it is in milliseconds, its width and height, a ThumbHash, and the hash and size of its trailer. That stands behind the card of the message, after 37 bytes that older versions can't read as a card, so they skip all of it and show a file.
+
+The **trailer** is a small file that the sender makes: 16 bytes (`LANlah trailer 1`), one large picture, and up to 400 small ones in rows, with the time of each of them. Both pictures are a single AV1 frame without a container. It's passed around like every other file, as the attachment whose position is that of the video plus 128.
+
+Watching needs nothing new. The player asks for the [parts](#files) it needs next, so videos from older versions can be watched too, just without a trailer. Everyone in the conversation can watch a large video, also people who weren't there when it was sent: a sender since version 1.1.0 answers them as well. A copy of their own is something they still have to ask for.
+
 ## Operations
 
 An operation has a header (conversation, author, number, [time](#times)), a body and [links](#the-chain), and is signed as a whole. Authors number their operations in a conversation starting at 1, without gaps. The ID of an operation is a BLAKE3 hash of everything that was signed.
@@ -316,12 +326,13 @@ A group agrees on rules by voting, without anyone who counts the votes. `Propose
 | `Keep` | For how many days messages are kept, or forever |
 | `Room` | How much space every member gives to files, in MiB |
 | `Large` | From which size a file is only sent once, in MiB |
+| `Last` | Whether the newest 200 messages stay, however old they are. Since version 1.1.0 |
 
 - Everyone who was a member when something was proposed has a vote, and the person who proposes it agrees automatically. A later vote by the same person replaces the one before.
 - A proposal is accepted as soon as more than half of all of them agree, rejected as soon as that's no longer possible, and over after 72 hours. Votes cast after that don't count, whenever they arrive.
 - The rule that was accepted last applies. All of this follows from the operations alone, so everyone gets the same result.
 
-A rule is what members' clients do unless they choose something else on their own computer. Until there is one, messages are kept for 365 days.
+A rule is what members' clients do unless they choose something else on their own computer. Until there is one, messages are kept for 365 days, and the newest 200 of a conversation always stay.
 
 Since version 0.8.0, `Suggested` lets a group vote on [orders](#roles-and-rights) in the same way. They take effect at the place of the vote that decides it.
 
@@ -413,6 +424,7 @@ Every client deletes what's too old from its own computer. Everything that says 
 | List of plugins | 1 MiB packed, 4 MiB unpacked |
 | Files in a message | 10 |
 | Name of a file | 255 characters |
+| Trailer of a video, and small pictures in it | 4 MiB, and 400 |
 | Files in a folder, and levels of folders | 1000000, and 100 |
 | Listing of a folder | 256 MiB |
 | Days that messages are kept | 36500, or forever |

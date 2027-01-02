@@ -1,5 +1,6 @@
 //! Files on their way between complete clients.
 
+mod films;
 mod picking;
 
 use std::fs;
@@ -7,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use bytes::Bytes;
 use lanlah_net::{Answer, Config, Event as Arrival, Link, Mesh};
-use lanlah_wire::control::{Control, Hello, Presence, Profile, Show, Subject};
+use lanlah_wire::control::{Control, Hello, Profile, Show, Subject};
 use lanlah_wire::file::{AttachmentId, COMING, Held, Request};
 use lanlah_wire::id::{BlobHash, OpId};
 use lanlah_wire::identity::Identity;
@@ -41,6 +42,12 @@ fn attachments(entry: &Entry) -> &[Attachment] {
         Content::Message { attachments, .. } => attachments,
         _ => &[],
     }
+}
+
+/// How many bytes of files have come from somebody.
+fn received(person: &Person) -> u64 {
+    let past = person.connection.as_ref().unwrap().record.read();
+    past.seconds.iter().map(|second| second.down.files).sum()
 }
 
 fn first(message: OpId) -> AttachmentId {
@@ -515,6 +522,7 @@ fn files_are_asked_for_gently_next_to_a_show() {
             size: content.len() as u64,
             media: Media::File,
             is_once: false,
+            film: None,
         };
         let body = Body::Posted(Message {
             attachments: vec![file],
@@ -676,12 +684,14 @@ fn what_is_too_much_goes() {
         bob.gets(of);
         sent.push(of);
     }
-    bob.file(sent[0], |info| info.state == FileState::Away);
+    // Its message stays, and says why it is not there.
+    let has_made_room = |info: &FileInfo| info.state == FileState::Away && info.made_room;
+    bob.file(sent[0], has_made_room);
     bob.keeps(&["2.png", "3.png"]);
     // Alice still has it, so it can come back.
     bob.fetch(sent[0]);
     bob.gets(sent[0]);
-    bob.file(sent[1], |info| info.state == FileState::Away);
+    bob.file(sent[1], has_made_room);
     bob.keeps(&["1.png", "3.png"]);
     alice.keeps(&["1.png", "2.png", "3.png"]);
 }
@@ -814,6 +824,31 @@ fn what_was_removed_in_the_last_moment_can_come_back() {
     bob.file(of, |info| info.state == FileState::Away);
     let (path, _) = bob.gets(of);
     assert!(fs::read(path).is_ok_and(|again| again == content));
+}
+
+/// A busy disk can take longer to store everything than LANlah waits when it quits.
+#[test]
+fn quitting_keeps_what_has_arrived_however_slow_the_disk_is() {
+    let bob = Client::slow("Bob", Duration::from_secs(4), |settings| {
+        // Two megabytes take eight seconds.
+        settings.files.download = 2;
+    });
+    let ([mut alice, mut bob], chat) = friends([Client::new("Alice"), bob]);
+    let desk = tempfile::tempdir().unwrap();
+    let content = noise(4, 2_000_000);
+    let path = write(desk.path(), "song.flac", &content);
+    let of = first(alice.share(chat, &[&path]));
+    bob.file(of, |info| match info.state {
+        FileState::Arriving(way) => way.done > 1_400_000,
+        _ => false,
+    });
+    bob.settings.files.download = 0;
+    let mut bob = bob.restart();
+    let person = bob.online(alice.me);
+    let (path, _) = bob.gets(of);
+    assert!(fs::read(path).unwrap() == content);
+    let again = received(&person);
+    assert!(again < 1_200_000, "{again} bytes came again");
 }
 
 #[test]

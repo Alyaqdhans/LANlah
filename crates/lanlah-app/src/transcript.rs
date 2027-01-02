@@ -414,6 +414,7 @@ mod tests {
                 preview: Vec::new(),
             },
             is_once: false,
+            film: None,
         };
         let mut answer = entry(
             3,

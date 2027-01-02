@@ -18,6 +18,7 @@ use crate::devices::{
 };
 use crate::machine::Machines;
 use crate::resample::Resampler;
+use crate::tape::{self, Deck, Tape};
 use crate::weight::{Weight, Weights};
 use crate::{Activation, BLOCK, Level, Packet, RATE, Reception, Recording, Sound, Track, Who};
 
@@ -78,6 +79,7 @@ enum Message {
     Start(Sound),
     Stop(Sound),
     Dub(HashMap<Sound, Recording>),
+    Load(Deck),
     Source(Option<Source>),
     Sink(Option<Sink>),
     Quit,
@@ -247,6 +249,15 @@ impl Audio {
         self.tell(Message::Dub(recordings));
     }
 
+    /// Makes a tape for sound that is ready before it is heard, like that of a film. Nobody in a
+    /// call hears it, and whoever is deafened still does.
+    #[must_use]
+    pub fn tape(&self) -> Tape {
+        let (tape, deck) = tape::tape(self.desk.clone());
+        self.tell(Message::Load(deck));
+        tape
+    }
+
     /// Asks for the devices of this computer. They arrive as an event.
     pub fn list(&self) {
         drop(self.orders.send(Order::List));
@@ -369,6 +380,7 @@ impl Worker {
             Message::Start(sound) => desk.start(sound),
             Message::Stop(sound) => desk.stop(sound),
             Message::Dub(recordings) => desk.dub(&recordings),
+            Message::Load(deck) => desk.load(deck),
             Message::Source(source) => {
                 self.heard.clear();
                 self.source = source.map(|source| {
@@ -438,6 +450,9 @@ impl Worker {
         let wanted = period + self.spare * block;
         let size = sink.samples.buffer().capacity();
         while size - sink.samples.slots() < wanted.min(size - 2 * block) {
+            // So much of what was mixed before still has to be heard.
+            let waiting = (size - sink.samples.slots() + period) as u32;
+            self.desk.later = Duration::from_secs(1) * waiting / sink.rate.max(1);
             let mix = self.desk.play();
             for (side, resampler) in resamplers.iter_mut().enumerate() {
                 self.ready[side].clear();

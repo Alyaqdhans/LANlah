@@ -18,7 +18,7 @@ mod pack;
 
 use std::io;
 
-pub use crate::blur::{Look, blurred, look};
+pub use crate::blur::{Look, blur, blurred, look};
 pub use crate::moving::Movie;
 pub use crate::open::{Opened, open};
 pub use crate::pack::{Raw, pack, to_png, unpack};

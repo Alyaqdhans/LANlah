@@ -7,12 +7,14 @@ mod bridge;
 mod changes;
 mod connections;
 mod conversation;
+mod cutting;
 mod desktop;
 mod details;
 mod dialogs;
 mod drawn;
 mod file;
 mod filing;
+mod film;
 mod home;
 mod inside;
 mod keeping;
@@ -35,6 +37,7 @@ mod sound;
 mod spread;
 mod text;
 mod voice;
+mod watchers;
 mod welcome;
 
 pub(crate) use post::describe;
@@ -46,9 +49,10 @@ use lanlah_engine::wire::id::PeerId;
 use lanlah_engine::{Conversation, Kind, NetworkKind, Person};
 
 use crate::app::chat::{Chat, Post, gist};
+use crate::app::show::Screened;
 use crate::app::{App, FieldName, Menu, Message, Talk, Toast, Tone};
 use crate::ui::beads::{Beads, REACH};
-use crate::ui::controls::{Side, explained};
+use crate::ui::controls::{Side, explained, tip};
 use crate::ui::easel::Easel;
 use crate::ui::field::Field;
 use crate::ui::floating::Place;
@@ -59,11 +63,13 @@ use crate::ui::letter::Letter;
 use crate::ui::line::Line;
 use crate::ui::list;
 use crate::ui::note::Note;
-use crate::ui::opening::{Emerge, Thread, Way};
+use crate::ui::opening::Thread;
+use crate::ui::scene::{Act, Scene};
 use crate::ui::steer::Steer;
 use crate::ui::switchboard::{Connection, Contact, EDGE, FOOT, LIST, Socket, Switchboard, WAITING};
 use crate::ui::theme::{DISPLAY, MEDIUM, size};
 use crate::ui::tile::{Look, Tile};
+use crate::ui::twin::Twin;
 use crate::ui::wire::WIDTH;
 use crate::ui::{Element, Ui, icons};
 
@@ -73,6 +79,8 @@ const NARROW: f32 = 680.0;
 const TIGHT: f32 = 560.0;
 /// Height of the row of the conversation that is open.
 const HEAD: f32 = 84.0;
+/// Size of a button that has a menu. Its icon has the same room on all sides.
+const SWITCH: f32 = 32.0;
 /// Width of the column letters stand in.
 const COLUMN: f32 = 44.0;
 /// Distance between the line and the text on the page.
@@ -84,7 +92,12 @@ pub(crate) fn root(app: &App, window: window::Id) -> Element<'_, Message> {
         everything(app)
     } else {
         // It is closed in a moment if there is nothing to be seen any more.
-        show::own_window(app, window).unwrap_or_else(|| Space::new().into())
+        let own = app.show.own_window(window);
+        let content = own.and_then(|own| match own.sight {
+            Screened::Show(peer) => show::own_window(app, own, peer),
+            Screened::Film => film::own_window(app, own),
+        });
+        content.unwrap_or_else(|| Space::new().into())
     };
     let is_catching = app.keys.catching.is_some();
     let content: Element<'_, Message> = Steer::new(&app.ui, content).rests(is_catching).into();
@@ -113,12 +126,19 @@ fn everything(app: &App) -> Element<'_, Message> {
     let calls = (!app.voice.voices.calls.is_empty()).then(|| voice::calls(app));
     let inside = app.inside.as_ref();
     let menu = app.menu.as_ref();
-    let layers = if let Some(cinema) = show::filled_screen(app) {
+    let filled = app.show.filled.and_then(|sight| match sight {
+        Screened::Show(peer) => show::filled_screen(app, peer),
+        Screened::Film => film::filled_screen(app),
+    });
+    let layers = if let Some(cinema) = filled {
         vec![Some(cinema), Some(toasts(app))]
     } else {
         vec![
             Some(main),
             viewed.map(|shown| opaque(picture::viewer(app, &shown))),
+            app.cutting
+                .as_ref()
+                .map(|cutting| opaque(cutting::page(app, cutting))),
             app.form.as_ref().map(|form| settings::view(app, form)),
             inside.and_then(|inside| inside::view(app, inside)),
             app.rights.as_ref().and_then(|page| rights::view(app, page)),
@@ -179,18 +199,18 @@ fn sides(app: &App, socket: Socket) -> Element<'_, Message> {
         };
         socket.set(Contact::Title(HEAD));
         let page = conversation::with_title(app, chat, socket.clone());
-        let page = Emerge::new(Way::Stands, page).into();
-        let switchboard = Switchboard::new(ui, None, page, socket);
+        let page = Scene::new(Act::Chat, page, socket.clone());
+        let switchboard = Switchboard::new(ui, None, page.into(), socket);
         return switchboard.connection(connection(app, chat)).into();
     }
     let list = sidebar::view(app, socket.clone());
     let Some(chat) = app.current() else {
-        let page = home::view(app, &socket);
-        return Switchboard::new(ui, Some(list), page, socket).into();
+        let page = Scene::new(Act::Home, home::view(app, &socket), socket.clone());
+        return Switchboard::new(ui, Some(list), page.into(), socket).into();
     };
     let page = conversation::page(app, chat, socket.clone());
-    let page = Emerge::new(Way::Stands, page).into();
-    Switchboard::new(ui, Some(list), page, socket)
+    let page = Scene::new(Act::Chat, page, socket.clone());
+    Switchboard::new(ui, Some(list), page.into(), socket)
         .connection(connection(app, chat))
         .into()
 }
@@ -260,7 +280,7 @@ fn beads<'a>(app: &'a App, waiting: &[&'a Post]) -> Vec<Element<'a, Message>> {
 /// What has just happened stands below the line for a while, where nothing else is. Whatever is
 /// there otherwise makes room for it.
 fn news_below(app: &App) -> Option<&Toast> {
-    let is_covered = app.is_new() || app.viewed().is_some() || app.show.filled.is_some();
+    let is_covered = app.is_new() || app.is_behind() || app.show.filled.is_some();
     app.toasts.last().filter(|_| !is_covered)
 }
 
@@ -464,6 +484,63 @@ fn entry<'a>(
         .width(Fill)
 }
 
+/// A button that has a menu as well. A right-click opens it, and so does the small arrow next to the
+/// button, or nobody would know that it is there.
+fn with_menu<'a>(
+    app: &App,
+    (icon, color): (Icon, Color),
+    hint: Phrase,
+    press: Message,
+    menu: Menu,
+) -> Element<'a, Message> {
+    let ui = &app.ui;
+    let colors = &ui.colors;
+    let is_open = is_menu(app, &menu);
+    // Both stand on one surface, so the one under the pointer has to be brighter than that.
+    let look = |text| Look {
+        hovered: Some(colors.hover),
+        pressed: Some(colors.pressed),
+        text: Some(text),
+        text_hovered: None,
+        ..Look::default()
+    };
+    let clicked = menu.clone();
+    let button = Tile::new(icon.inherit(19.0), look(color))
+        .width(SWITCH)
+        .height(SWITCH)
+        .centered()
+        .on_press(press)
+        .on_menu(move |at| Message::OpenMenu(clicked.clone(), Place::At(at)));
+    let clicked = menu.clone();
+    let arrow = Tile::new(unfolds(is_open).inherit(13.0), look(colors.muted))
+        .width(SWITCH / 2.0)
+        .height(SWITCH)
+        .centered()
+        .selected(is_open)
+        .on_press_at(move |area| Message::OpenMenu(menu.clone(), Place::Beside(area)))
+        .on_menu(move |at| Message::OpenMenu(clicked.clone(), Place::At(at)));
+    let both = ui.row([
+        tip(ui, button, ui.say(hint), Side::Top),
+        tip(ui, arrow, ui.say(Phrase::Options), Side::Top),
+    ]);
+    Twin::new(both, colors.hover).lit(is_open).into()
+}
+
+/// Whether a menu is open.
+fn is_menu(app: &App, menu: &Menu) -> bool {
+    app.menu.as_ref().is_some_and(|(open, _)| open == menu)
+}
+
+/// The arrow of something that unfolds, such as a menu. It says how that is, and not what a press
+/// would do.
+const fn unfolds(is_open: bool) -> Icon {
+    if is_open {
+        icons::CHEVRON_UP
+    } else {
+        icons::CHEVRON_DOWN
+    }
+}
+
 /// A row of the list with an icon in the column of the letters.
 fn listed<'a>(ui: &Ui, icon: Icon, label: &str, mark: Color, text: Color) -> Tile<'a, Message> {
     let label = Line::new(label).color(text).fill(ui.start());
@@ -475,10 +552,32 @@ fn listed<'a>(ui: &Ui, icon: Icon, label: &str, mark: Color, text: Color) -> Til
         .width(Fill)
 }
 
+/// The colour that somebody has chosen for their line. Whoever has never said which one it is has
+/// that of the text.
+fn color_of(app: &App, peer: PeerId) -> Color {
+    let colors = &app.ui.colors;
+    if peer == app.me {
+        return colors.line;
+    }
+    let wire = app.people.get(&peer).and_then(|person| person.wire);
+    wire.map_or(colors.ink, |wire| colors.letter(wire))
+}
+
+/// Somebody's letter in the colour of their line, so that one finds them before reading anything.
+fn letter_of(app: &App, peer: PeerId, size: f32) -> Letter {
+    Letter::person(&app.ui, &app.name(peer), size).color(color_of(app, peer))
+}
+
+/// The same for a letter that can be pressed, and what it looks like then.
+fn live_letter(app: &App, peer: PeerId, size: f32) -> (Letter, Look) {
+    let color = color_of(app, peer);
+    let letter = Letter::person(&app.ui, &app.name(peer), size).around(color);
+    (letter, Look::letter(&app.ui.colors, color))
+}
+
 /// Somebody's letter. On the line if they are around.
 fn standing(app: &App, peer: PeerId, size: f32) -> Letter {
-    let availability = app.availability_of(peer);
-    Letter::person(&app.ui, &app.name(peer), size).standing(&app.ui, availability)
+    letter_of(app, peer, size).standing(&app.ui, app.availability_of(peer))
 }
 
 /// The letter of a conversation, or its emblem.

@@ -15,11 +15,11 @@ use lanlah_engine::wire::id::{OpId, PeerId};
 use lanlah_engine::wire::op::{Attachment, Media, Timestamp};
 use lanlah_engine::{Draft, FileInfo, FileState, Kind, Portion, Standing, Way};
 
-use super::{Deed, is_tight, picture, spread};
+use super::{Deed, film, is_tight, picture, spread};
 use crate::app::chat::{Chat, Post};
 use crate::app::files::{self, Action, Attached};
 use crate::app::plugins::is_plugin;
-use crate::app::{App, Menu, Message, inside};
+use crate::app::{App, Menu, Message, cutting, films, inside};
 use crate::ui::controls::{SMALL, Side, icon_button, icon_in, tip, verdict};
 use crate::ui::floating::Place;
 use crate::ui::flow::Flow;
@@ -45,7 +45,7 @@ const SPACING: f32 = 10.0;
 /// For how long a message is new.
 const NEW: Duration = Duration::from_secs(10);
 /// Stands between two things that are said about a file.
-const DOT: &str = " · ";
+pub(super) const DOT: &str = " · ";
 
 type Items<'a> = Vec<Element<'a, Message>>;
 
@@ -103,6 +103,9 @@ pub(super) fn all<'a>(app: &'a App, post: &'a Post) -> Element<'a, Message> {
     });
     let (pictures, others): (Vec<_>, Vec<_>) =
         files.partition(|(_, file)| matches!(file.media, Media::Image { .. }));
+    let (films, others): (Vec<_>, Vec<_>) = others
+        .into_iter()
+        .partition(|(_, file)| films::is_film(file));
     let is_alone = pictures.len() == 1;
     let shown = pictures.clone();
     let is_new = ui.time.now().since(post.entry.time) < NEW;
@@ -166,6 +169,11 @@ pub(super) fn all<'a>(app: &'a App, post: &'a Post) -> Element<'a, Message> {
         let pictures = Column::new().push(flow).extend(words).extend(opened);
         content = content.push(pictures.align_x(side));
     }
+    let films = films.into_iter();
+    content = content.extend(films.map(|(of, file)| {
+        let remarks = (!is_quiet(of)).then(|| remarks(app, of, file, author, side));
+        film(app, of, file, author, side, remarks)
+    }));
     let others = others.into_iter().map(|(of, file)| {
         let end = (!is_quiet(of))
             .then(|| end(app, of, file, author))
@@ -188,8 +196,33 @@ pub(super) fn all<'a>(app: &'a App, post: &'a Post) -> Element<'a, Message> {
     content.extend(others).into()
 }
 
+/// A film, and below it what there is to say about it.
+fn film<'a>(
+    app: &'a App,
+    of: AttachmentId,
+    file: &'a Attachment,
+    author: PeerId,
+    side: Horizontal,
+    remarks: Option<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let details = app.shows_details(of, false);
+    let details = details.then(|| spread::view(app, of, file, side));
+    // Next to what can be done with the film itself, nobody would know which pause is which.
+    let end = || is_under_way(app, of).then(|| end(app, of, file, author));
+    let remarks = remarks.map(|remarks| match end().flatten() {
+        Some(end) => film::below(&app.ui, file, remarks, end),
+        None => remarks,
+    });
+    Column::new()
+        .push(film::among_messages(app, of, file, author, side))
+        .push(Fold::new(remarks))
+        .push(Fold::new(details))
+        .align_x(side)
+        .into()
+}
+
 /// How much something is, in small letters.
-fn small(ui: &Ui, file: &Attachment) -> Line {
+pub(super) fn small(ui: &Ui, file: &Attachment) -> Line {
     let line = Line::new(amount(ui, file));
     line.size(size::TINY).color(ui.colors.muted)
 }
@@ -261,10 +294,8 @@ fn remarks<'a>(
 ) -> Element<'a, Message> {
     let ui = &app.ui;
     let info = app.files.info(of);
-    let state = info.map_or(&FileState::Away, |info| &info.state);
     let mut content = Column::new().align_x(side);
-    let picked = info.and_then(|info| info.picked);
-    let (text, color) = about(app, of, file, state, picked, author);
+    let (text, color) = about(app, of, file, info, author);
     if !text.is_empty() {
         let text = parts(ui, &text, color);
         content = content.push(container(text).padding(iced::Padding::ZERO.top(5.0)));
@@ -341,11 +372,12 @@ fn about(
     app: &App,
     of: AttachmentId,
     file: &Attachment,
-    state: &FileState,
-    picked: Option<Portion>,
+    info: Option<&FileInfo>,
     author: PeerId,
 ) -> (String, Color) {
     let ui = &app.ui;
+    let state = info.map_or(&FileState::Away, |info| &info.state);
+    let picked = info.and_then(|info| info.picked);
     let muted = ui.colors.muted;
     let is_own = author == app.me;
     let tell = |phrase| i18n::tell(ui.lang, phrase, &app.name(author), "");
@@ -354,6 +386,10 @@ fn about(
             // Nobody should think that the rest is still to come.
             let size = picked.map_or(0, |picked| picked.size);
             [&i18n::bytes(size), ui.say(Phrase::RestNotPicked)].join(DOT)
+        }
+        // The message has stayed, and nobody should wonder where its file is.
+        FileState::Away if info.is_some_and(|info| info.made_room) => {
+            ui.say(Phrase::FileMadeRoom).to_owned()
         }
         FileState::Here { .. } | FileState::Away => String::new(),
         FileState::Missed => ui.say(Phrase::FileMissed).to_owned(),
@@ -479,9 +515,22 @@ const fn look(of: AttachmentId) -> Message {
     Message::Inside(inside::Action::Look(of))
 }
 
+/// Whether a file is on its way, or got stuck there.
+pub(super) fn is_under_way(app: &App, of: AttachmentId) -> bool {
+    matches!(
+        app.files.info(of).map(|info| &info.state),
+        Some(
+            FileState::Arriving(_)
+                | FileState::Waiting(_)
+                | FileState::Paused(_)
+                | FileState::Failed(_)
+        )
+    )
+}
+
 /// What can be done about a file as long as it is not here, or not all of it. What somebody most
 /// likely wants comes last, at the very end of the line.
-fn end<'a>(
+pub(super) fn end<'a>(
     app: &'a App,
     of: AttachmentId,
     file: &Attachment,
@@ -549,7 +598,25 @@ pub(super) fn deeds(app: &App, of: AttachmentId) -> Items<'_> {
     let is_own = app
         .attachment(of)
         .is_some_and(|(_, author)| author == app.me);
-    let mut items = match &info.state {
+    let is_film = app
+        .attachment(of)
+        .is_some_and(|(file, _)| films::is_film(file));
+    // A film can stand still as well, and go on.
+    let [pause, go_on, cancel] = if is_film {
+        [
+            (icons::PAUSE, Phrase::PauseDownload),
+            (icons::DOWNLOAD, Phrase::GoOnDownload),
+            (icons::X, Phrase::CancelDownload),
+        ]
+    } else {
+        [
+            (icons::PAUSE, Phrase::Pause),
+            (icons::PLAY, Phrase::GoOn),
+            (icons::X, Phrase::Cancel),
+        ]
+    };
+    let tell = |(icon, phrase), message| Deed::new(icon, phrase, message).in_menu(ui);
+    let files = match &info.state {
         FileState::Here { .. } => {
             let attachment = app.attachment(of);
             let is_picture =
@@ -577,26 +644,30 @@ pub(super) fn deeds(app: &App, of: AttachmentId) -> Items<'_> {
         }
         FileState::Away => vec![act(icons::DOWNLOAD, Phrase::Download, Action::Fetch(of))],
         FileState::Arriving(_) | FileState::Waiting(_) => vec![
-            Deed::new(icons::PAUSE, Phrase::Pause, files::pause(of)).in_menu(ui),
-            Deed::new(icons::X, Phrase::Cancel, files::cancel(of)).in_menu(ui),
+            tell(pause, files::pause(of)),
+            tell(cancel, files::cancel(of)),
         ],
         FileState::Paused(_) => vec![
-            Deed::new(icons::PLAY, Phrase::GoOn, files::go_on(of)).in_menu(ui),
-            Deed::new(icons::X, Phrase::Cancel, files::cancel(of)).in_menu(ui),
+            tell(go_on, files::go_on(of)),
+            tell(cancel, files::cancel(of)),
         ],
         FileState::Missed | FileState::Refused => {
             let ask = files::ask_for(of);
             vec![Deed::new(icons::MESSAGE_CIRCLE, Phrase::AskAgain, ask).in_menu(ui)]
         }
         FileState::Failed(_) => {
-            let again = Deed::new(icons::ROTATE_CCW, Phrase::TryAgain, files::go_on(of));
-            let cancel = Deed::new(icons::X, Phrase::Cancel, files::cancel(of));
-            let cancel = (!is_own).then_some(cancel);
-            let deeds = [again].into_iter().chain(cancel);
-            deeds.map(|deed| deed.in_menu(ui)).collect()
+            let again = tell((icons::ROTATE_CCW, Phrase::TryAgain), files::go_on(of));
+            let cancel = (!is_own).then(|| tell(cancel, files::cancel(of)));
+            [again].into_iter().chain(cancel).collect()
         }
         FileState::Asked => Vec::new(),
     };
+    let mut items = if is_film {
+        film::deeds(app, of)
+    } else {
+        Vec::new()
+    };
+    items.extend(files);
     let media = app.attachment(of).map(|(file, _)| &file.media);
     let is_secret = matches!(
         info.state,
@@ -662,9 +733,7 @@ fn reach(app: &App, chat: &Chat) -> Option<String> {
         return None;
     }
     let members = chat.info.members.iter();
-    let there = members.filter(|peer| {
-        **peer != app.me && app.people.get(peer).is_some_and(|p| p.connection.is_some())
-    });
+    let there = members.filter(|peer| **peer != app.me && app.connection_of(**peer).is_some());
     let names: Vec<String> = there.map(|peer| app.name(*peer)).collect();
     if names.is_empty() {
         let phrase = match chat.info.kind {
@@ -718,10 +787,18 @@ fn draft<'a>(app: &'a App, chat: &Chat, file: &'a Attached) -> Element<'a, Messa
     );
     let name = ui.row([mark, name.into()]).spacing(8.0);
     let take_back = tip(ui, take_back, ui.say(Phrase::Remove), Side::Top);
-    let rest = ui.row([about.into(), take_back]).spacing(6.0);
+    let cut = file.film.is_some().then(|| {
+        let again = cutting::Action::Again(chat.info.id, file.number);
+        let cut = icon_button(ui, icons::SCISSORS, SMALL).on_press(Message::Cut(again));
+        tip(ui, cut, ui.say(Phrase::CutFilm), Side::Top)
+    });
+    let signs = ui.row(cut.into_iter().chain([take_back]));
+    let rest = ui.row([about.into(), signs.into()]).spacing(6.0);
     let row = Pair::new(ui, name, rest, 10.0);
-    let row = container(row).max_width(DRAFT);
-    let track = Track::new(ui, row, footing, false).within(DRAFT);
+    // The scissors should not take their room from the name.
+    let room = DRAFT + if file.film.is_some() { SMALL } else { 0.0 };
+    let row = container(row).max_width(room);
+    let track = Track::new(ui, row, footing, false).within(room);
     named(file.number, track)
 }
 

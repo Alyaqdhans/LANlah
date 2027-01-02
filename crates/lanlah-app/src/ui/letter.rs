@@ -15,14 +15,18 @@ use iced::advanced::text::{self, Alignment, LineHeight, Renderer as _};
 use iced::advanced::widget::{Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, Text, mouse, renderer};
 use iced::alignment::Vertical;
-use iced::{Color, Event, Font, Length, Pixels, Point, Rectangle, Size, Theme, border, window};
+use iced::{
+    Color, Event, Font, Length, Pixels, Point, Rectangle, Size, Theme, Vector, border, window,
+};
 use lanlah_engine::wire::control::Availability;
 use unicode_segmentation::UnicodeSegmentation;
 
+use super::blend::Blend;
 use super::fonts::{self, Coverage, has_emblem};
 use super::loudness::Loudness;
-use super::motion::{PRESS, Pace, Spring, keep_swinging};
+use super::motion::{GLIDE, PRESS, Pace, Spring, keep_swinging};
 use super::shaped::with_fonts;
+use super::sparks::Sparks;
 use super::switchboard::sway;
 use super::theme::{DISPLAY, EMBLEM, EMOJI, LOUD, NAME};
 use super::wire::{Pen, THIN, WIDTH};
@@ -47,6 +51,8 @@ pub(crate) struct Letter {
     width: f32,
     /// Overrides the colour of the text around it.
     color: Option<Color>,
+    /// The colour of the text around it while the pointer is somewhere else.
+    around: Option<Color>,
     /// Which part of the line is below, and in which colour.
     line: Option<(Availability, Color)>,
     /// How loud whoever stands there is.
@@ -93,6 +99,7 @@ impl Letter {
             size,
             width: size,
             color: None,
+            around: None,
             line: None,
             sound: None,
             footing: Footing::Hangs,
@@ -121,6 +128,13 @@ impl Letter {
     /// Changes the colour, which is inherited otherwise.
     pub(crate) fn color(mut self, color: Color) -> Self {
         self.color = Some(color);
+        self
+    }
+
+    /// Says which colour it inherits while the pointer is somewhere else, so that it takes its
+    /// time when that becomes another one.
+    pub(crate) fn around(mut self, color: Color) -> Self {
+        self.around = Some(color);
         self
     }
 
@@ -157,8 +171,13 @@ impl Letter {
         if self.size > 30.0 { WIDTH } else { THIN }
     }
 
+    /// The size that it is drawn in, which is smaller for letters that are very high or wide.
+    pub(super) fn drawn(&self) -> f32 {
+        Ink::of(&self.content, self.font).fit(self.size, self.width)
+    }
+
     /// Height of what is below the letter.
-    fn foot(&self) -> f32 {
+    pub(super) fn foot(&self) -> f32 {
         if self.footing == Footing::HasLine {
             (self.size * 0.11).clamp(3.0, 6.0).round() + self.thickness()
         } else {
@@ -273,6 +292,14 @@ struct State {
     paragraph: <Renderer as text::Renderer>::Paragraph,
     /// How far the line swings.
     swing: Spring,
+    /// Which letter it was the last time, and what its line was like.
+    before: Option<(String, Option<Color>)>,
+    /// The line is cut because somebody has just gone. This was its colour.
+    cut: Option<(Sparks, Color)>,
+    /// How much of it is there again, from both ends, after they have come back.
+    joined: Spring,
+    /// The colour of the letter on the way to another one.
+    blend: Blend,
     pace: Pace,
 }
 
@@ -283,7 +310,36 @@ impl Default for State {
             coverage: Coverage::default(),
             paragraph: <_>::default(),
             swing: Spring::at(0.0, PRESS),
+            before: None,
+            cut: None,
+            joined: Spring::at(1.0, GLIDE),
+            blend: Blend::default(),
             pace: Pace::default(),
+        }
+    }
+}
+
+impl State {
+    /// Finds out whether somebody has just gone or come back.
+    fn compare(&mut self, content: &str, line: Option<Color>) {
+        let before = self.before.as_ref();
+        if before.is_some_and(|(known, before)| known == content && *before == line) {
+            return;
+        }
+        let before = self.before.replace((content.to_owned(), line));
+        // In a list, somebody else may stand here now.
+        let before = before.filter(|(known, _)| known == content);
+        match (before, line) {
+            (Some((_, Some(color))), None) => {
+                self.cut = Sparks::alone().map(|sparks| (sparks, color));
+            }
+            (Some((_, None)), Some(_)) => {
+                self.cut = None;
+                self.joined.jump(0.0);
+                self.joined.aim(1.0);
+            }
+            (Some(_), _) => {}
+            (None, _) => self.cut = None,
         }
     }
 }
@@ -317,6 +373,10 @@ impl<Message> Widget<Message, Theme, Renderer> for Letter {
                 *content == self.content && (*font, *bits, *all) == look
             });
         if !is_known {
+            let before = state.shaped.as_ref().map(|(content, ..)| content);
+            if before.is_some_and(|before| *before != self.content) {
+                state.blend.forget();
+            }
             state.paragraph = text::Paragraph::with_text(Text {
                 content: &self.content,
                 bounds: Size::INFINITE,
@@ -351,12 +411,27 @@ impl<Message> Widget<Message, Theme, Renderer> for Letter {
         let state = tree.state.downcast_mut::<State>();
         let loudness = self.sound.as_ref().map_or(0.0, Loudness::get);
         state.swing.aim(sway(loudness, SWAY));
-        if state.swing.is_moving() {
-            state.swing.step(state.pace.tick(*now));
+        if self.footing == Footing::HasLine {
+            state.compare(&self.content, self.line.map(|(_, color)| color));
+        }
+        match self.color.or(self.around) {
+            Some(color) => state.blend.aim(color),
+            None => state.blend.forget(),
+        }
+        let is_changing =
+            state.cut.is_some() || state.joined.is_moving() || state.blend.is_moving();
+        if state.swing.is_moving() || is_changing {
+            let seconds = state.pace.tick(*now);
+            state.swing.step(seconds);
+            state.joined.step(seconds);
+            state.blend.step(seconds);
+            state.cut.take_if(|(sparks, _)| !sparks.step(seconds));
         } else {
             state.pace.rest();
         }
-        if loudness > 0.0 || state.swing.is_moving() {
+        if is_changing {
+            shell.request_redraw();
+        } else if loudness > 0.0 || state.swing.is_moving() {
             keep_swinging(shell, *now);
         }
     }
@@ -387,55 +462,89 @@ impl<Message> Widget<Message, Theme, Renderer> for Letter {
             Footing::Stands | Footing::HasLine => bottom - ink.height * size,
         };
         let corner = Point::new(left - ink.left * size, top - ink.top * size);
-        let color = self.color.unwrap_or(style.text_color);
+        let color = state.blend.over(self.color.unwrap_or(style.text_color));
         if state.coverage.is_enough() {
             renderer.fill_paragraph(&state.paragraph, corner, color, *viewport);
         }
 
+        let width = (ink.width * size + 4.0)
+            .max(self.size * 0.5)
+            .min(self.width)
+            .round();
+        let start = (bounds.x + (bounds.width - width) / 2.0).round();
+        let y = bounds.y + bounds.height - self.thickness() / 2.0;
+        let ends = [Point::new(start, y), Point::new(start + width, y)];
+        if let Some((sparks, color)) = &state.cut {
+            let mut pen = Pen::new();
+            sparks.draw_halves(&mut pen, ends, self.thickness(), *color);
+            // They stay below the letter, or they would fly in front of the name.
+            let reach = Vector::new(self.width * 0.45, self.size * 0.45);
+            let middle = Point::new(start + width / 2.0, y);
+            sparks.draw(&mut pen, middle, reach, *color);
+            pen.finish(renderer, *viewport);
+        }
         if let Some((availability, color)) = self.line {
-            let thickness = self.thickness();
-            let width = (ink.width * size + 4.0)
-                .max(self.size * 0.5)
-                .min(self.width)
-                .round();
-            let start = (bounds.x + (bounds.width - width) / 2.0).round();
-            let swing = state.swing.value();
-            if swing > 0.15 {
-                let y = bounds.y + bounds.height - thickness / 2.0;
-                let mut pen = Pen::new();
-                pen.swing(
-                    Point::new(start - 3.0, y),
-                    Point::new(start + width + 3.0, y),
-                    swing,
-                    thickness,
-                    color,
-                );
-                pen.finish(renderer, *viewport);
-                return;
-            }
-            for (from, to) in pieces(availability) {
-                let (from, to) = if self.rtl {
-                    (1.0 - to, 1.0 - from)
-                } else {
-                    (*from, *to)
-                };
-                let piece = Rectangle {
-                    x: start + width * from,
-                    y: bounds.y + bounds.height - thickness,
-                    width: width * (to - from),
-                    height: thickness,
-                };
-                renderer.fill_quad(
-                    renderer::Quad {
-                        bounds: piece,
-                        border: border::rounded(thickness / 2.0),
-                        ..renderer::Quad::default()
-                    },
-                    color,
-                );
-            }
+            self.draw_line(state, renderer, ends, availability, color, *viewport);
         }
     }
+}
+
+impl Letter {
+    /// Draws the line below, from one end to the other.
+    fn draw_line(
+        &self,
+        state: &State,
+        renderer: &mut Renderer,
+        [start, end]: [Point; 2],
+        availability: Availability,
+        color: Color,
+        viewport: Rectangle,
+    ) {
+        let (thickness, width) = (self.thickness(), end.x - start.x);
+        let swing = state.swing.value();
+        if swing > 0.15 {
+            let out = Vector::new(3.0, 0.0);
+            let mut pen = Pen::new();
+            pen.swing(start - out, end + out, swing, thickness, color);
+            pen.finish(renderer, viewport);
+            return;
+        }
+        // It closes from both ends after somebody has come back.
+        let joined = state.joined.value() / 2.0;
+        let halves = [(0.0, joined), (1.0 - joined, 1.0)];
+        let sides = if state.joined.is_moving() {
+            &halves[..]
+        } else {
+            &[(0.0, 1.0)]
+        };
+        let pieces = pieces(availability).iter();
+        for (piece, side) in pieces.flat_map(|piece| sides.iter().map(move |side| (piece, side))) {
+            let (from, to) = overlap(*piece, *side);
+            if to <= from {
+                continue;
+            }
+            let begins = if self.rtl { 1.0 - to } else { from };
+            let piece = Rectangle {
+                x: start.x + width * begins,
+                y: start.y - thickness / 2.0,
+                width: width * (to - from),
+                height: thickness,
+            };
+            renderer.fill_quad(
+                renderer::Quad {
+                    bounds: piece,
+                    border: border::rounded(thickness / 2.0),
+                    ..renderer::Quad::default()
+                },
+                color,
+            );
+        }
+    }
+}
+
+/// What belongs to both of two parts of something.
+const fn overlap(one: (f32, f32), other: (f32, f32)) -> (f32, f32) {
+    (one.0.max(other.0), one.1.min(other.1))
 }
 
 /// The pieces of the line that are there, from where reading starts.

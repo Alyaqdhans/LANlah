@@ -7,13 +7,13 @@ use std::cell::RefCell;
 
 use iced::advanced::layout::{Layout, Limits, Node};
 use iced::advanced::widget::{Operation, Tree, Widget, tree};
-use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
+use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, overlay, renderer};
 use iced::{Color, Event, Length, Point, Rectangle, Size, Theme, Vector, window};
 
-use super::Element;
-use super::ghosts;
 use super::motion::{GLIDE, Pace, Spring, UNROLL};
+use super::switchboard::Socket;
 use super::wire::WIDTH;
+use super::{Element, ghosts, opening};
 use crate::render::{Afterimage, Renderer};
 
 /// How much of the time belongs to the line, before the note comes out of it.
@@ -24,6 +24,8 @@ pub(crate) struct Note<'a, Message> {
     content: Element<'a, Message>,
     /// What is behind it, and its line.
     own: Option<(Color, Color)>,
+    /// Knows whether the line is broken, if the note says something about that.
+    socket: Option<Socket>,
     rtl: bool,
 }
 
@@ -38,6 +40,7 @@ impl<'a, Message> Note<'a, Message> {
         Self {
             content: content.into(),
             own: Some((fill, line)),
+            socket: None,
             rtl,
         }
     }
@@ -47,8 +50,15 @@ impl<'a, Message> Note<'a, Message> {
         Self {
             content: content.into(),
             own: None,
+            socket: None,
             rtl: false,
         }
+    }
+
+    /// Only comes when the line that it hangs below breaks.
+    pub(crate) fn about_gap(mut self, socket: Socket) -> Self {
+        self.socket = Some(socket);
+        self
     }
 
     /// How high its own line is.
@@ -64,12 +74,17 @@ struct State {
     y: Option<f32>,
     lift: Spring,
     pace: Pace,
+    /// Whether it belongs to a page, which takes it along when it goes.
+    is_kept: bool,
     /// What it looked like the last time.
     seen: RefCell<Option<(Sheet, Afterimage)>>,
 }
 
 impl Drop for State {
     fn drop(&mut self) {
+        if self.is_kept && opening::is_on() {
+            return;
+        }
         if let Some((sheet, image)) = self.seen.take() {
             ghosts::leave(self.share.value(), move |renderer, viewport, share| {
                 sheet.draw(renderer, viewport, share, |renderer, clip| {
@@ -154,12 +169,15 @@ impl<Message> Widget<Message, Theme, Renderer> for Note<'_, Message> {
 
     fn state(&self) -> tree::State {
         let mut share = Spring::at(0.0, UNROLL);
-        share.aim(1.0);
+        if self.socket.is_none() {
+            share.aim(1.0);
+        }
         tree::State::new(State {
             share,
             y: None,
             lift: Spring::at(0.0, GLIDE),
             pace: Pace::default(),
+            is_kept: self.socket.is_some(),
             seen: RefCell::default(),
         })
     }
@@ -226,6 +244,14 @@ impl<Message> Widget<Message, Theme, Renderer> for Note<'_, Message> {
         {
             state.lift.displace(before - y);
         }
+        if let Some(socket) = &self.socket {
+            if let Some(is_open) = socket.is_open() {
+                state.share.aim(if is_open { 1.0 } else { 0.0 });
+            } else if state.share.value() <= 0.0 {
+                // The line hears of everything later than this.
+                shell.request_redraw();
+            }
+        }
         if state.share.is_moving() || state.lift.is_moving() {
             let seconds = state.pace.tick(*now);
             state.share.step(seconds);
@@ -285,6 +311,23 @@ impl<Message> Widget<Message, Theme, Renderer> for Note<'_, Message> {
             });
         });
         state.seen.replace(Some((sheet, image)));
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
+        self.content.as_widget_mut().overlay(
+            &mut tree.children[0],
+            layout.child(0),
+            renderer,
+            viewport,
+            translation,
+        )
     }
 }
 

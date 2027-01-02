@@ -7,7 +7,7 @@ use lanlah_engine::wire::op::Timestamp;
 use lanlah_engine::{Content, Outcome, Proposal, Vote};
 
 use super::connections::fact;
-use super::{INDENT, origin};
+use super::{INDENT, letter_of, origin};
 use crate::app::chat::Post;
 use crate::app::{App, Menu, Message, keeping};
 use crate::ui::ballot::{Ballot, LETTER, Stand};
@@ -15,7 +15,6 @@ use crate::ui::controls::{SMALL, Side, icon_button, tip, verdict};
 use crate::ui::floating::Place;
 use crate::ui::fold::named;
 use crate::ui::i18n::{self, Counted, Phrase};
-use crate::ui::letter::Letter;
 use crate::ui::line::Line;
 use crate::ui::switchboard::EDGE;
 use crate::ui::theme::{DISPLAY, NAME, size};
@@ -106,7 +105,7 @@ fn voters<'a>(
     let colors = &ui.colors;
     let row = |peer: PeerId, says: Option<&Vote>| {
         let name = app.name(peer);
-        let letter = Letter::person(ui, &name, 17.0).width(20.0).grounded();
+        let letter = letter_of(app, peer, 17.0).width(20.0).grounded();
         let name = if peer == app.me {
             ui.say(Phrase::You).to_owned()
         } else {
@@ -190,9 +189,9 @@ fn ballot<'a>(app: &'a App, proposal: &Proposal, is_open: bool) -> Ballot<'a, Me
     let voters = agree.chain(undecided).chain(disagree);
     let voters = voters.map(|(stand, peer)| {
         let name = app.name(*peer);
-        let letter = Letter::person(ui, &name, LETTER).width(LETTER + 4.0);
+        let letter = letter_of(app, *peer, LETTER).width(LETTER + 4.0);
         let letter = match stand {
-            Stand::Agrees => letter.grounded().color(colors.ink),
+            Stand::Agrees => letter.grounded(),
             Stand::Undecided => letter.grounded().color(colors.faint),
             // It hangs from the line.
             Stand::Disagrees => letter.color(colors.muted),

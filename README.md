@@ -93,7 +93,7 @@ LANlah takes the short way, from your computer to theirs.
 | **If someone rewrites a message** | Everyone notices | You have to trust them | You have to trust the admin |
 | **Screen quality** | As good as your network allows | Often depends on your plan | Depends on the software |
 | **File size** | No limit | Often depends on your plan | Up to the admin |
-| **When a friend is offline** | Messages wait, and anyone in the group can deliver them | The server keeps them | The server keeps them |
+| **When a friend is offline** | Your message waits on your computer until you're both online. In a group, whoever already has it can deliver it too | The server keeps them | The server keeps them |
 | **You all need to be** | On one network, real or virtual | Online | Able to reach the server |
 | **On your phone** | No | Yes | Usually |
 
@@ -126,7 +126,7 @@ LANlah takes the short way, from your computer to theirs.
 - **Full Markdown:** headings, lists, checkboxes, tables, quotes, links, and code with syntax highlighting. You see the result while you type, and there is a button for everything, so you don't have to know the syntax.
 - Replies, reactions, editing, deleting, pinned messages and read receipts.
 - Search that finds any part of a word, in Arabic and English.
-- Write to friends who are offline. The message arrives as soon as you're both online, or someone else in the group delivers it.
+- Write to friends who are offline. The message arrives as soon as you're both online, or someone else in the group who already has it delivers it.
 - Export a chat as a web page, Markdown or JSON, pictures included.
 
 ### Run a group
@@ -145,6 +145,8 @@ LANlah takes the short way, from your computer to theirs.
 - Every part is checked, and a download continues where it stopped, even after a restart.
 - **See exactly what is happening,** if you like. A small arrow opens the details of a file: who has which parts, what is moving between whom right now, and how fast.
 - **Pictures show up right in the chat,** animated ones too, and open as large as your window.
+- **Videos play right in the chat** while they arrive, straight from someone who has them. Jump anywhere in them, and download only the ones you want to keep.
+- **Send only a part of a video.** Cut it out in seconds, without encoding it again, so the picture stays exactly as good as it was.
 - **Your disk doesn't fill up.** Small files share 5 GB, and old ones make room for new ones. Large files are sent once, to those who are there, and everyone else can ask for them.
 - Calls and screens go first. Files take what's left.
 
@@ -171,7 +173,7 @@ LANlah takes the short way, from your computer to theirs.
 
 - **Nobody can rewrite the past.** Every message is signed and points to the ones before it, so a chat holds together like a chain. If someone changes, removes or sneaks in a message, everyone's LANlah notices. No server, no coins, no mining.
 - **Catch up quickly.** When you come back, you get what you've missed from several people at once. You see how far along it is, and start reading at the first new message.
-- **It doesn't grow forever.** Messages are kept for a year, unless you or your group decide otherwise, and the settings show how much space each chat takes.
+- **It doesn't grow forever.** Messages are kept for a year, unless you or your group decide otherwise, and the settings show how much space each chat takes. The last 200 of every chat always stay, so none is ever empty.
 - **A wrong clock gets noticed.** LANlah compares the clocks of everyone who is connected, tells you if yours is off, and uses the right time anyway.
 - **Move to another computer** with a single file that only opens with your password. It works as a backup, too.
 
@@ -185,7 +187,7 @@ LANlah takes the short way, from your computer to theirs.
 ### Make it yours
 
 - English and Arabic, with a fully mirrored window and text that mixes both.
-- Light and dark, five backgrounds from verdigris to pure black, six colours for the line, and any size from 75 to 175 %. Title bars, menus and icons follow along.
+- Light and dark, five backgrounds from verdigris to pure black, ten colours for the line, and any size from 75 to 175 %. Your letter has the colour of your line, for everyone. Title bars, menus and icons follow along.
 - Everything can be done with the keyboard.
 - **Choose the graphics card from a list, as in a game.** On a laptop, the integrated one saves battery.
 
@@ -535,6 +537,7 @@ LANlah uses the newest format that really works on both sides, and falls back to
 | **Decoding video** | rav1d for AV1, the graphics card for HEVC and H.264 | rav1d is dav1d in Rust |
 | **Files** | BLAKE3, a tree of 256 KiB parts | Each part is checked on its own, and several people can send different parts at once |
 | **Pictures in chats** | JPEG XL, AVIF, WebP, PNG, JPEG, GIF, BMP, TIFF, ICO, QOI | Pasted ones become JPEG XL without losing anything. [ThumbHash](https://evanw.github.io/thumbhash/) shows their colours until they arrive |
+| **Videos in chats** | MP4, MOV, MKV, WebM, AVI, WMV, FLV, MPEG, 3GP and OGV, with H.264, HEVC, AV1, VP9 and most older formats | FFmpeg in a process of its own, rav1d for AV1, and the graphics card where it can |
 | **Messages** | [postcard](https://postcard.jamesmunns.com/wire-format), signed with Ed25519 | Each one names those before it. Older versions skip what they don't know |
 | **Hashes** | BLAKE3 | Messages, files and chats are identified by them, and the chain is made of them |
 | **History and search** | SQLite with FTS5 | Trigrams find any part of a word, which Arabic needs |
@@ -555,7 +558,7 @@ LANlah uses the newest format that really works on both sides, and falls back to
 |---|---|---|---|
 | **Choosing what to share** | A list with previews | The system's own dialog | The desktop's dialog on Wayland, a list on X11 |
 | **Capturing** | Desktop Duplication, Windows Graphics Capture | ScreenCaptureKit | PipeWire on Wayland, shared memory on X11 |
-| **Movement on the graphics card** | Media Foundation | VideoToolbox | Vulkan Video, or AV1 on the processor if the driver can't do it |
+| **Movement on the graphics card** | Directly on cards from NVIDIA and AMD, otherwise Media Foundation | VideoToolbox | Vulkan Video, or AV1 on the processor if the driver can't do it |
 | **Sound of a screen** | WASAPI, only from the programs you share | ScreenCaptureKit | PipeWire or PulseAudio |
 | **Microphone and speakers** | WASAPI | Core Audio | PipeWire, PulseAudio or ALSA |
 | **Drawing the window** | Direct3D 12, Vulkan, OpenGL | Metal | Vulkan, OpenGL |
@@ -637,7 +640,7 @@ Files pay very little for this. In the third situation they arrive at 68 Mbit/s 
 | Messages that others deliver | They're signed by their author, so nobody can change them |
 | Files | Every part is checked against what the sender signed. Only members of the chat can get them |
 | The history of a chat | Every message names the ones before it, so anything that was changed, left out or slipped in doesn't fit anymore |
-| Your computer | A broken picture or sound from someone else stops that picture or sound, not the program |
+| Your computer | A broken picture or sound from someone else stops that picture or sound, not the program. Videos are opened in a process of their own that can't reach your files, the network or other programs |
 | Plugins | They run in a sandbox, and only get what you allow |
 | Your backup | The file only opens with your password. Without it, nobody can help you either |
 | The program itself | Built on GitHub from this code, with checksums and [attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations) |
@@ -738,7 +741,7 @@ cargo run --package lanlah-engine --example company friends
 
 ## Project layout
 
-LANlah is a workspace of 16 crates. Dependencies between them only go one way, so you can read and test each one on its own.
+LANlah is a workspace of 17 crates. Dependencies between them only go one way, so you can read and test each one on its own.
 
 | Crate | What it does |
 |---|---|
@@ -751,6 +754,7 @@ LANlah is a workspace of 16 crates. Dependencies between them only go one way, s
 | [`lanlah-video`](crates/lanlah-video) | Captures, encodes and decodes screens |
 | [`lanlah-files`](crates/lanlah-files) | Splits files into parts, checks them and puts them back together |
 | [`lanlah-pictures`](crates/lanlah-pictures) | Opens pictures in all formats and saves pasted ones |
+| [`lanlah-films`](crates/lanlah-films) | Plays, previews and cuts videos, in a process of its own |
 | [`lanlah-store`](crates/lanlah-store) | History, contacts, permissions and search |
 | [`lanlah-desktop`](crates/lanlah-desktop) | The tray icon, notifications, starting with the computer, dropped files |
 | [`lanlah-keys`](crates/lanlah-keys) | Global hotkeys |
@@ -766,7 +770,7 @@ LANlah is a workspace of 16 crates. Dependencies between them only go one way, s
 | [`packaging`](packaging) | Installers and packages for every system |
 | [`scripts`](scripts) | Tests with real windows and real networks |
 | [`website`](website) | [The website](https://alyaqdhans.github.io/LANlah/), built from the guide and this page |
-| [`vendor`](vendor) | Copies of three crates with a small change in each, and the reasons |
+| [`vendor`](vendor) | Copies of three crates with a small change in each, the parts of FFmpeg that LANlah needs, the interfaces of NVIDIA's and AMD's encoders, and the reasons |
 | [`assets`](assets) | Fonts, icons and their licences |
 
 ## How it is tested
@@ -800,7 +804,8 @@ Before a version is released, every package is built, installed, started and rem
 | [1.0.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.0.0) | Friends in different networks connected through you, slow mode, graphics cards on Linux, steady streams over Wi-Fi and VPNs, and every screen polished | Released |
 | [1.0.1](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.0.1) | Small fixes from the first day | Released |
 | [1.0.2](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.0.2) | A clearer interface, a search for settings, undo, and updates that install themselves everywhere | Released |
-| [1.0.3](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.0.3) | There at once when you start it, shared screens that stay calm and clear, and switches that show how things are | **Latest release** |
+| [1.0.3](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.0.3) | There at once when you start it, shared screens that stay calm and clear, and switches that show how things are | Released |
+| [1.1.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.1.0) | Videos that play right in the chat, sharper games, chats that never end up empty | **Latest release** |
 
 [Issue 33](https://github.com/Alyaqdhans/LANlah/issues/33) follows every step, and [the changelog](CHANGELOG.md) lists what's new in each version.
 
@@ -933,7 +938,7 @@ LANlah builds on the work of many people, among them the authors of these projec
 | Window | [iced](https://github.com/iced-rs/iced), [wgpu](https://github.com/gfx-rs/wgpu) |
 | Network | [quinn](https://github.com/quinn-rs/quinn), [rustls](https://github.com/rustls/rustls), [AWS-LC](https://github.com/aws/aws-lc), [Tokio](https://tokio.rs) |
 | Sound | [Opus](https://opus-codec.org), [Sonora](https://github.com/dignifiedquire/sonora), [NetEq](https://github.com/security-union/videocall-rs), [DPDFNet](https://github.com/ceva-ip/DPDFNet), [nnnoiseless](https://github.com/jneem/nnnoiseless), [cpal](https://github.com/RustAudio/cpal) |
-| Screens and pictures | [libaom](https://aomedia.googlesource.com/aom), [rav1d](https://github.com/memorysafety/rav1d), [jxl-rs](https://github.com/libjxl/jxl-rs), [image](https://github.com/image-rs/image) |
+| Screens and pictures | [libaom](https://aomedia.googlesource.com/aom), [rav1d](https://github.com/memorysafety/rav1d), [FFmpeg](https://ffmpeg.org), [jxl-rs](https://github.com/libjxl/jxl-rs), [image](https://github.com/image-rs/image) |
 | Files | [BLAKE3](https://github.com/BLAKE3-team/BLAKE3), [age](https://age-encryption.org) |
 | Desktop | [zbus](https://github.com/z-galaxy/zbus), [ksni](https://github.com/iovxw/ksni), [objc2](https://github.com/madsmtm/objc2), [windows-rs](https://github.com/microsoft/windows-rs) |
 | History | [SQLite](https://sqlite.org), [rusqlite](https://github.com/rusqlite/rusqlite) |

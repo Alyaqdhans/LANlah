@@ -9,11 +9,12 @@ use iced::Fill;
 use iced::widget::{Column, Space, container};
 use lanlah_engine::{NetworkKind, Person};
 
-use super::{INDENT, availability_phrase, availability_text, network_label, standing};
+use super::{INDENT, availability_phrase, availability_text, live_letter, network_label, standing};
 use crate::app::{App, Menu, Message, dialog};
 use crate::ui::controls::{SMALL, Side, button, icon_button, tip};
 use crate::ui::crowd::Crowd;
 use crate::ui::floating::Place;
+use crate::ui::fold::Fold;
 use crate::ui::i18n::{self, Phrase};
 use crate::ui::letter::Letter;
 use crate::ui::line::Line;
@@ -37,8 +38,8 @@ pub(super) fn view<'a>(app: &'a App, socket: &Socket) -> Element<'a, Message> {
     let ui = &app.ui;
     let colors = &ui.colors;
     let around = app.nearby();
-    let mut content = Column::new().width(Fill).align_x(ui.start());
-    if around.is_empty() {
+    let above = Column::new().width(Fill).align_x(ui.start());
+    let above = if around.is_empty() {
         // The line goes on, even if nobody stands there yet.
         let (rows, count) = (vec![150.0], 0);
         socket.set(Contact::Everybody { rows, count });
@@ -55,23 +56,23 @@ pub(super) fn view<'a>(app: &'a App, socket: &Socket) -> Element<'a, Message> {
             .extend(networks(app))
             .push(Space::new().height(16.0))
             .push(button(ui, ui.say(Phrase::AddByAddress), Some(add)));
-        content = content
+        above
             .push(Space::new().height(178.0))
-            .push(Emerge::new(Way::Hangs, remark).uncovered(socket));
+            .push(Emerge::new(Way::Hangs, remark).uncovered(socket))
     } else {
         let number = Letter::text(ui, around.len().to_string(), NUMBER).hug();
         let caption = Line::new(ui.say(Phrase::OnTheLineNow))
             .size(24.0)
             .font(DISPLAY)
             .color(colors.muted);
-        content = content
+        above
             .push(Space::new().height(48.0))
             .push(Emerge::new(Way::Stands, number).uncovered(socket))
             .push(Space::new().height(12.0))
             .push(Emerge::new(Way::Stands, caption).uncovered(socket))
             .push(Space::new().height(56.0))
-            .push(crowd(app, &around, socket.clone()));
-    }
+            .push(crowd(app, &around, socket.clone()))
+    };
 
     let absent: Vec<&Person> = app
         .acquaintances()
@@ -79,22 +80,26 @@ pub(super) fn view<'a>(app: &'a App, socket: &Socket) -> Element<'a, Message> {
         .filter(|person| person.availability().is_none())
         .take(ABSENT)
         .collect();
-    if !absent.is_empty() {
+    let title = (!absent.is_empty()).then(|| {
         let title = Line::new(ui.say(Phrase::NotNow))
             .size(size::LOUD)
             .font(DISPLAY)
             .color(colors.muted);
-        content = content
-            .push(Space::new().height(48.0))
-            .push(Emerge::new(Way::Beside, title).uncovered(socket))
-            .push(Space::new().height(8.0))
-            .extend(
-                absent
-                    .into_iter()
-                    .map(|person| Emerge::new(Way::Beside, missing(app, person)))
-                    .map(|person| person.uncovered(socket).into()),
-            );
-    }
+        let title = Emerge::new(Way::Beside, title).uncovered(socket);
+        container(title).padding(ui.pad(48.0, 0.0, 8.0, 0.0))
+    });
+    let rows = absent.into_iter().map(|person| {
+        let row = Emerge::new(Way::Beside, missing(app, person)).uncovered(socket);
+        let key = list::key(person.id.as_bytes());
+        (key, Fold::new(Some(row)).into())
+    });
+    // All of them keep their place, also while there is nothing in it. So whatever goes folds up.
+    let content = Column::new()
+        .width(Fill)
+        .align_x(ui.start())
+        .push(above)
+        .push(Fold::new(title))
+        .push(List::new(ui, rows.collect()).glides().shrink());
     // The first bend of the line lies between the list and the text.
     let page = container(content).padding(ui.pad(0.0, 28.0, FOOT + 20.0, INDENT + BEND));
     let page = List::page(ui, 0, page);
@@ -175,26 +180,27 @@ fn crowd<'a>(app: &'a App, people: &[&Person], socket: Socket) -> Element<'a, Me
         (key, is_new, member(app, person, letter, cell))
     });
     let stand = Letter::person(&app.ui, "", letter).grounded().height();
-    Crowd::new(tiles, cell, stand, app.ui.rtl(), socket).into()
+    Crowd::new(&app.ui, tiles, cell, stand, socket).into()
 }
 
 /// Somebody on the line, with their name below it.
 fn member<'a>(app: &'a App, person: &Person, letter: f32, cell: f32) -> Element<'a, Message> {
     let ui = &app.ui;
-    let name = person.name();
+    // The letter answers the pointer for both.
+    let name = Line::new(person.name()).font(NAME).color(ui.colors.ink);
     let availability = person.availability();
-    let picture = Letter::person(ui, &name, letter).grounded().hug();
+    let (picture, look) = live_letter(app, person.id, letter);
     let mut content = Column::new()
-        .push(picture)
+        .push(picture.grounded().hug())
         .push(Space::new().height(WIDTH + 13.0))
-        .push(Line::new(name).font(NAME).fill(ui.start()))
+        .push(name.fill(ui.start()))
         .width(Fill)
         .align_x(ui.start());
     if availability != Some(lanlah_engine::wire::control::Availability::Online) {
         content = content.push(note(ui, ui.say(availability_phrase(availability))));
     }
     let id = person.id;
-    Tile::new(content, Look::letter(&ui.colors))
+    Tile::new(content, look)
         .width(cell)
         .padding(ui.pad(0.0, 12.0, 6.0, 0.0))
         .on_press(Message::Meet(id))

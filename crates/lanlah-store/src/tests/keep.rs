@@ -1,7 +1,9 @@
 //! Nothing stays for ever, and nothing comes back.
 
+use lanlah_wire::op::Rule;
+
 use super::*;
-use crate::keep::Old;
+use crate::keep::{Limit, Old};
 
 const DAY: u64 = 86_400_000;
 
@@ -109,6 +111,155 @@ fn messages_are_kept_for_a_year() {
     assert_eq!(alice.store.search("700", None, 10).unwrap(), []);
 }
 
+/// Everything that can be seen of a long conversation.
+fn all_texts(person: &Person, chat: ConversationId) -> Vec<String> {
+    let entries = person.store.timeline(chat, None, 5000).unwrap();
+    let texts = entries.into_iter().filter_map(|entry| match entry.content {
+        Content::Message { text, .. } => Some(text),
+        _ => None,
+    });
+    texts.collect()
+}
+
+/// Lets somebody hear of messages that were all written so many days ago. Each of them says which
+/// one it is.
+fn hear(person: &mut Person, writer: &mut Writer<'_>, days: u64, which: std::ops::Range<usize>) {
+    let ops: Vec<_> = which
+        .map(|number| writer.write(days, posted(&number.to_string())))
+        .map(|op| handed(op, None))
+        .collect();
+    let outcomes = person.store.insert_all(&ops).unwrap();
+    let is_new = |outcome: &Inserted| matches!(outcome, Inserted::Applied(_));
+    assert!(outcomes.iter().all(is_new));
+}
+
+#[test]
+fn old_messages_never_leave_a_conversation_empty() {
+    let (mut alice, bob) = (Person::new(), Person::new());
+    alice.store.set_wishes(Wishes::default());
+    let chat = alice.store.open_direct(bob.id()).unwrap();
+    let mut writer = Writer::new(&bob, chat);
+    // Nobody has written for three years.
+    hear(&mut alice, &mut writer, 1100, 0..50);
+    assert_eq!(prune(&mut alice), 0);
+    assert_eq!(all_texts(&alice, chat).len(), 50);
+    let about = |person: &Person| person.store.conversation(chat).unwrap().unwrap().forgotten;
+    assert_eq!(about(&alice), None);
+
+    // There is a lot more of this one, and still nothing new.
+    hear(&mut alice, &mut writer, 1000, 50..1000);
+    assert_eq!(prune(&mut alice), 1000 - LAST);
+    assert_eq!(prune(&mut alice), 0);
+    let left = all_texts(&alice, chat);
+    assert_eq!((left.len(), &*left[0]), (LAST, "800"));
+    assert_eq!(about(&alice), Some(Forgotten::Old(Keep::USUAL)));
+    // An old one only goes when a new one comes.
+    hear(&mut alice, &mut writer, 0, 1000..1001);
+    assert_eq!(prune(&mut alice), 1);
+    let left = all_texts(&alice, chat);
+    assert_eq!((left.len(), &*left[0]), (LAST, "801"));
+    assert!(alice.store.audit(chat).unwrap().is_whole());
+
+    // Whoever does not want that only keeps what is new.
+    alice.store.set_wishes(STRICT);
+    assert_eq!(prune(&mut alice), LAST - 1);
+    assert_eq!(all_texts(&alice, chat), ["1000"]);
+    // It does not come back when they want it again.
+    alice.store.set_wishes(Wishes::default());
+    assert_eq!(alice.store.holes(chat).unwrap(), []);
+}
+
+#[test]
+fn what_was_done_with_the_last_messages_stays() {
+    let (mut alice, bob) = (Person::new(), Person::new());
+    alice.store.set_wishes(Wishes::default());
+    let chat = alice.store.open_direct(bob.id()).unwrap();
+    let mut writer = Writer::new(&bob, chat);
+    let mut write = |body| {
+        let op = writer.write(900, body);
+        let outcome = alice.store.insert(&op, None).unwrap();
+        assert!(matches!(outcome, Inserted::Applied(_)));
+        op.id()
+    };
+    let ids: Vec<_> = (0..LAST + 2)
+        .map(|number| write(posted(&number.to_string())))
+        .collect();
+    write(Body::Edited {
+        target: ids[1],
+        text: "better".into(),
+    });
+    write(Body::Reacted {
+        target: ids[1],
+        emoji: "👍".into(),
+        on: true,
+    });
+    // Whatever nobody can see any more does not count.
+    write(Body::Deleted { target: ids[9] });
+    // So the first one goes, and with the second one the last messages begin.
+    assert_eq!(prune(&mut alice), 1);
+    let entries = alice.store.timeline(chat, None, 5000).unwrap();
+    let first = &entries[0];
+    let Content::Message { text, .. } = &first.content else {
+        panic!("{first:?}");
+    };
+    assert_eq!((first.id, &**text), (ids[1], "better"));
+    assert_eq!(first.reactions.len(), 1);
+    assert!(alice.store.audit(chat).unwrap().is_whole());
+}
+
+#[test]
+fn a_group_can_let_go_of_its_last_messages() {
+    let (mut alice, bob) = (Person::new(), Person::new());
+    alice.store.set_wishes(Wishes::default());
+    let chat = old_group(&mut alice, &[bob.id()]);
+    let mut writer = Writer::new(&bob, chat);
+    hear(&mut alice, &mut writer, 600, 0..20);
+    assert_eq!(prune(&mut alice), 0);
+    let target = alice
+        .write(
+            chat,
+            Body::Proposed {
+                rule: Rule::Last(false),
+            },
+        )
+        .id();
+    let yes = writer.write(
+        0,
+        Body::Voted {
+            target,
+            agrees: true,
+        },
+    );
+    alice.store.insert(&yes, None).unwrap();
+    assert_eq!(alice.store.rules(chat).unwrap().last, Some(false));
+    assert_eq!(prune(&mut alice), 20);
+    assert_eq!(all_texts(&alice, chat), [""; 0]);
+}
+
+#[test]
+fn newcomers_ask_for_the_last_messages() {
+    let (mut alice, mut bob, mut carol) = (Person::new(), Person::new(), Person::new());
+    let chat = old_group(&mut alice, &[bob.id()]);
+    bob.pull(&alice, chat);
+    let mut writer = Writer::new(&bob, chat);
+    hear(&mut alice, &mut writer, 500, 0..4);
+    // Alice only goes by the age, and what is left of it is the end of a chain.
+    prune(&mut alice);
+    let peers = vec![carol.id()];
+    alice.write(chat, Body::MembersAdded { peers });
+    carol.pull(&alice, chat);
+    assert_eq!(carol.store.holes(chat).unwrap(), []);
+    // Carol would like to have what others may still have.
+    carol.store.set_wishes(Wishes::default());
+    let about = |person: &Person| person.store.conversation(chat).unwrap().unwrap().forgotten;
+    assert_eq!(about(&carol), Some(Forgotten::Before));
+    let holes = carol.store.holes(chat).unwrap();
+    assert_eq!(
+        holes.iter().map(|hole| hole.author).collect::<Vec<_>>(),
+        [bob.id()]
+    );
+}
+
 #[test]
 fn pinned_messages_stay_with_everything_about_them() {
     let (mut alice, bob) = (Person::new(), Person::new());
@@ -131,7 +282,7 @@ pub(super) fn in_days(days: u64) -> Timestamp {
 
 pub(super) fn everything() -> Old {
     Old {
-        before: in_days(1),
+        limit: Limit::by_age(in_days(1)),
         up_to: Timestamp::default(),
     }
 }

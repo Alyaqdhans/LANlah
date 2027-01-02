@@ -15,6 +15,7 @@ LANlah is a single program without a server. This page explains how it's built. 
 | [`lanlah-video`](../crates/lanlah-video) | Captures, encodes and decodes shared screens | shield, punctual |
 | [`lanlah-files`](../crates/lanlah-files) | Splits files into parts, checks them, and puts them back together | wire, punctual |
 | [`lanlah-pictures`](../crates/lanlah-pictures) | Opens pictures in many formats, and encodes the ones people paste | shield |
+| [`lanlah-films`](../crates/lanlah-films) | Plays videos in many formats while they arrive, and cuts parts out of them | punctual |
 | [`lanlah-seal`](../crates/lanlah-seal) | Files that only open with a password | nothing |
 | [`lanlah-shield`](../crates/lanlah-shield) | Ends the program after a panic, unless a decoder panicked on data from someone else | nothing |
 | [`lanlah-punctual`](../crates/lanlah-punctual) | Threads that run on time, and timers that fire when they should | nothing |
@@ -79,7 +80,9 @@ Timestamps are hybrid logical clocks. They look like normal time but never run b
 
 **One person, two computers.** An identity can move to another computer in a file that only opens with a password ([`luggage.rs`](../crates/lanlah-engine/src/luggage.rs)). It uses the [age](https://c2sp.org/age) format with an ordinary archive inside, so nobody depends on LANlah to get their messages back. `lanlah-seal` implements the password part of that format, and is tested with the shared test vectors for age. On the other computer, everything is put in place at the next start, before anything else is read, and an interruption does no harm. From then on, either computer may be missing what was written on the other. Two operations with the same number would look like a forgery and one of them would be lost, so a computer that isn't sure yet [skips some numbers](protocol.md#catching-up) ([`copy.rs`](../crates/lanlah-store/src/copy.rs)).
 
-**Deleting old messages** happens in small portions while nothing else is going on ([`keep.rs`](../crates/lanlah-store/src/keep.rs)). What's left has to stay provable, so a gap is always followed by an operation that names the last one in it. That's why the latest operation of each author is never deleted, only hidden. The search index and the file are also cleaned up in small portions, because doing it all at once would block everything else for seconds. And since deleted messages can't be recovered, the computer's clock has to be plausible first, and a message has to be too old by every clock LANlah knows of.
+**Deleting old messages** happens in small portions while nothing else is going on ([`keep.rs`](../crates/lanlah-store/src/keep.rs)). Something goes when it's older than the limit and stands before the 200th newest message that can be seen. Edits, reactions and votes always come after the message they belong to, so whatever was done with one of the last messages stays as well. What's left has to stay provable, so a gap is always followed by an operation that names the last one in it. That's why the latest operation of each author is never deleted, only hidden. The search index and the file are also cleaned up in small portions, because doing it all at once would block everything else for seconds. And since deleted messages can't be recovered, the computer's clock has to be plausible first, and a message has to be too old by every clock LANlah knows of.
+
+**Removing someone** deletes everything about them, and an empty chat with them as well. If they've written something that's still here, or are in one of your groups, their name has to stay, so they're only left out of the lists until they're online again. Someone who appears offline but is still connected is treated the same way, and nothing in the window gives them away.
 
 **Votes** are operations like all the others. [`votes.rs`](../crates/lanlah-store/src/votes.rs) counts them, and everyone with the same operations gets the same result.
 
@@ -134,7 +137,7 @@ screen ─► capture ─► shrink ─► encoder ─┬─► viewer ─► or
                              director ◄─── how much room every connection has
 ```
 
-Nothing is captured or encoded while nobody is watching, and nobody receives video without asking for it.
+Nothing is captured or encoded while nobody is watching, and nobody receives video without asking for it. Whoever shares tells everyone in the conversation who's watching, at most once a second.
 
 **Only what can be seen.** If nobody has looked at new frames for three seconds ([`viewer.rs`](../crates/lanlah-video/src/viewer.rs)), only the sound still arrives. The window may be closed, on another page, or completely covered by another one, and every system reports that in its own way ([`sight.rs`](../crates/lanlah-desktop/src/sight.rs)). From then on, the windows are checked four times a second to see whether anyone is back.
 
@@ -144,11 +147,40 @@ Every system has its own way of doing this:
 |---|---|---|---|
 | Choosing | A list with previews | The system's own window, since macOS 14 | The dialog of the desktop on Wayland, a list on X11 |
 | Capturing | Desktop Duplication for screens, Windows Graphics Capture for windows | ScreenCaptureKit | PipeWire on Wayland, memory shared with the server on X11 |
-| Encoding games and films | Media Foundation, on the graphics card that has the frames if it can do it | VideoToolbox | Vulkan Video, on every graphics card whose driver can do it, otherwise the processor |
+| Encoding games and films | The interface of NVIDIA or AMD on their graphics cards, otherwise Media Foundation | VideoToolbox | Vulkan Video, on every graphics card whose driver can do it, otherwise the processor |
 | Decoding HEVC and H.264 | Media Foundation | VideoToolbox | Vulkan Video. Without it, everyone who shares sends AV1 |
 | Sound | WASAPI loopback, limited to certain processes | ScreenCaptureKit | The PulseAudio protocol, which PipeWire supports too |
 
-On Windows and macOS, a frame stays on the graphics card from the screen to the encoder. Some laptops have a second graphics card whose encoder refuses to work, even though a screen is connected to it. In that case the frames move to the other card, already scaled to the size they're shown in. On Windows, NVIDIA's encoder is like that whenever its card isn't the first one of the computer. If it's the one the user has chosen, or the strongest while the computer is plugged in, LANlah reaches it through Vulkan instead ([`far.rs`](../crates/lanlah-video/src/windows/far.rs)). That takes 3 to 5 ms, much less than the processor would need to encode them.
+On Windows and macOS, a frame stays on the graphics card from the screen to the encoder. In a laptop with two of them, the screen often hangs on the weaker one, while the other one encodes, because the user has chosen it or because it's the strongest and the computer is plugged in. Then the first card makes the frame as large as it's shown and changes its colours before it moves ([`ferry.rs`](../crates/lanlah-video/src/windows/ferry.rs)). That way there's less than half as much to carry.
+
+**Talking to the card directly.** Windows knows the encoder of every card, but it only passes on a few settings, and NVIDIA's refuses to work at all if its card isn't the first one of the computer. So on cards from NVIDIA and AMD, LANlah uses the interface of their maker ([`direct.rs`](../crates/lanlah-video/src/windows/direct.rs), [`nvidia.c`](../crates/lanlah-video/native/nvidia.c), [`amd.c`](../crates/lanlah-video/native/amd.c)). The card then takes all the time there is for every frame, can predict from the last four instead of one, and keeps up to three older ones for viewers who missed something. A game needs about a third fewer bits to look the same. These are the averages of four games with 1080 lines at 60 frames per second on an RTX 2060, as VMAF, where 100 looks like the original:
+
+| Mbit/s | Through Windows | Directly |
+|---|---|---|
+| 5 | 73 | 82 |
+| 8 | 82 | 88 |
+| 12 | 88 | 92 |
+| 18 | 92 | 94 |
+
+Up to 1440 lines at 60 frames per second, or 1080 at 144, the card does everything it can for the picture. With 4K at 60 it does less, and with more than that next to nothing, or it couldn't keep up. What other cards can do in time isn't known, so LANlah watches: if every frame has to wait for a whole second, the card does less from then on ([`haste.rs`](../crates/lanlah-video/src/windows/haste.rs)).
+
+None of this is taken on trust. Before a card is used like this, it encodes 34 small frames that nobody sees. LANlah checks that they're as coarse as they should be, loses some of them on the way, and compares what arrives with the original. If anything is wrong, everything goes through Windows as before, or through Vulkan where Windows can't do it ([`far.rs`](../crates/lanlah-video/src/windows/far.rs)). That matters most for AMD, because nobody has tried it on one of their cards yet.
+
+**Next to a game**, the hard part is to get a turn. The encoder is a part of its own in every card and always has time. But a game that needs the whole card fills the queue for everything else, and whatever LANlah asks for has to wait until the next frame of the game is drawn. So all that counts is how often it has to ask:
+
+- *Once, if the screen hangs on the same card.* To copy the screen, to make it smaller, to change its colours and to fill up the blocks at its edge used to be four steps, and every one of them waited. Now a shader does all of that at once ([`scaler.hlsl`](../crates/lanlah-video/src/windows/scaler.hlsl)). Windows only gets its picture of the screen back after that, because giving it back sends off everything so far as a step of its own.
+- *Never, if it hangs on another card.* That one writes the finished frame to memory ([`quay.hlsl`](../crates/lanlah-video/src/windows/quay.hlsl)), and the encoder fetches it from there by itself. To get a frame out of a texture takes an Intel UHD 5.5 ms, and out of a buffer 0.4 ms.
+
+This is how many frames with 1080 lines an RTX 2060 got done, and after how long half of them were, next to something that keeps all of it busy:
+
+| The screen hangs on | Next to it | Version 1.0.3 | Now |
+|---|---|---|---|
+| the same card | a game with 62 frames per second | 53 per second, after 28 ms | 60, after 11 ms |
+| the same card | one with 31 | 26 per second, after 44 ms | 60, after 9 ms |
+| an Intel UHD | a game with 62 on the other card | 60 per second, after 14 ms | 60, after 8 ms |
+| an Intel UHD | nothing | 37 per second, after 26 ms | 60, after 17 ms |
+
+With nothing else to do, a card saves power and is slower. Higher priorities for LANlah don't change anything, as long as they're ones that can't stop the whole computer.
 
 On Linux, frames come through memory, and the processor only changes their colours. Everything after that happens on the graphics card, through Vulkan Video ([`vulkan`](../crates/lanlah-video/src/vulkan/mod.rs)), which is the same for NVIDIA, AMD and Intel. An RTX 2060 needs 6 ms for a frame with 720 lines in HEVC and 9 ms for one with 1080. The same code runs on Windows too, but only in the tests, because more people have such a graphics card there.
 
@@ -162,11 +194,11 @@ Drivers for Linux differ a lot, and one that shows something wrong without an er
 
 **The size doesn't depend on anyone's window.** Up to version 1.0.2, viewers said how large the picture was on their screen, and nobody got more pixels than that. It saved some bandwidth, but every time somebody resized their window, the encoder started again, for everyone. In a window of its own it could even go on for ever: the sides of a picture are rounded to even numbers, the window took its shape from them, its place changed by a pixel, and the other side was told about the new size. So now there are only two answers: all of it, or a small picture of at most 480 pixels next to a large one. Older viewers still send exact sizes, and they're treated the same way. The viewer keeps the shape of what's shown, not of the pictures (`shape` in [`viewer.rs`](../crates/lanlah-video/src/viewer.rs)), and puts it on whole pixels.
 
-**Scaling moves nothing.** When the processor makes a picture smaller, each new pixel is the average of everything it stands for, including its share of the pixels at the edge ([`convert.rs`](../crates/lanlah-video/src/convert.rs)). With whole pixels only, which is easier, everything sits 0.3 to 0.9 pixels too far to one side, differently for every size, and that's visible when the size changes. On screen, the graphics card does the same for a small window, and for a large one it uses a cubic filter that brings back some contrast and never gets brighter or darker than what's around it ([`film.wgsl`](../crates/lanlah-app/src/ui/film.wgsl)). Compared with simple smoothing, that's 2.5 dB closer to the original at three quarters of the size, and 1.3 dB at half of it. The small graphics card of a laptop, an Intel UHD, needs 1.5 ms for a picture in a small window and 1.8 ms to enlarge 540 lines to 1080, and an RTX 2060 a tenth of that. Where there's no graphics driver at all and the processor draws, LANlah keeps to simple smoothing. We've also tried dark gaps between the pixels, as on old game consoles. They take three quarters of the light, and small letters fall apart.
+**Scaling moves nothing.** When the processor makes a picture smaller, each new pixel is the average of everything it stands for, including its share of the pixels at the edge ([`convert.rs`](../crates/lanlah-video/src/convert.rs)). With whole pixels only, which is easier, everything sits 0.3 to 0.9 pixels too far to one side, differently for every size, and that's visible when the size changes. On Windows, a shader on the graphics card does exactly the same with whatever it encodes ([`scaler.hlsl`](../crates/lanlah-video/src/windows/scaler.hlsl)). Every card also has a video processor for that, but it's not as careful: on an RTX 2060, colours in fine patterns were off by up to 100 of 255, and on an Intel UHD they sat half a pixel too far to the left. On screen, the graphics card does the same for a small window, and for a large one it uses a cubic filter that brings back some contrast and never gets brighter or darker than what's around it ([`film.wgsl`](../crates/lanlah-app/src/ui/film.wgsl)). Compared with simple smoothing, that's 2.5 dB closer to the original at three quarters of the size, and 1.3 dB at half of it. The small graphics card of a laptop, an Intel UHD, needs 1.5 ms for a picture in a small window and 1.8 ms to enlarge 540 lines to 1080, and an RTX 2060 a tenth of that. Where there's no graphics driver at all and the processor draws, LANlah keeps to simple smoothing. We've also tried dark gaps between the pixels, as on old game consoles. They take three quarters of the light, and small letters fall apart.
 
 **How few is too few** depends on the content. In a sandstorm, the size makes no difference at all: 720 lines at 1 Mbit/s are within 0.1 dB of 360. But a film loses 1.7 dB if it's made a quarter smaller for no reason, and a calm scene needs only a fraction of all that. So the encoder reports how many bits a pixel needs before motion falls apart, and the video only gets smaller when there are fewer than that.
 
-**Droppable frames.** Every second frame can be dropped, because no other frame depends on it. Encoders on graphics cards always work this way, which costs them less than 0.2 dB, and AV1 on the processor does it as soon as someone needs it. If a droppable frame would have to wait on the way to a viewer, they don't get it. The others neither wait nor get less because of it, and what the viewer does get stays just as sharp. Here are two viewers in the simulated network, one of them with a slow download:
+**Droppable frames.** Every second frame can be dropped, because no other frame depends on it. That costs everybody a few bits, on an Intel UHD about a tenth of them, so encoders only do it as soon as someone needs it, and then for at least ten seconds. Most of them change over from one frame to the next. Those that LANlah only reaches through Windows or macOS are replaced by another one in the background. If a droppable frame would have to wait on the way to a viewer, they don't get it. The others neither wait nor get less because of it, and what the viewer does get stays just as sharp. Here are two viewers in the simulated network, one of them with a slow download:
 
 | Connection of the second viewer | Before, both | With droppable frames, the first | The second |
 |---|---|---|---|
@@ -193,12 +225,13 @@ At 33 dB, small text is barely readable, and from 45 dB you can't see a differen
 
 **Good enough is enough.** When little is happening, an encoder spends all the bits it's allowed to on getting closer and closer to the original, far beyond what anyone can see. So there's a limit to how fine it can go. A slowly moving landscape then takes a tenth of the bits, and typing takes a third, with no visible difference. The savings are there for more viewers, for files, and for weak connections. Scenes that need more than there is stay as they are.
 
-**The right size for every frame.** The encoder of a graphics card can manage the size of its frames itself, as long as it's told how many bits there are per second. That works well for a connection that never changes. But the network reports something new ten times a second, and an encoder needs seconds to adapt. So on Windows and Linux, LANlah decides how coarse each single frame is ([`ration.rs`](../crates/lanlah-video/src/ration.rs)), from step 20, where you can't see a difference anymore, to 49. It predicts the size of the next frame from the last ones:
+**The right size for every frame.** The encoder of a graphics card can manage the size of its frames itself, as long as it's told how many bits there are per second. That works well for a connection that never changes. But the network reports something new ten times a second, and an encoder needs seconds to adapt. So on Windows and Linux, LANlah decides how coarse each single frame is ([`ration.rs`](../crates/lanlah-video/src/ration.rs)), and goes from step 20, where you can't see a difference anymore, to 49. It predicts the size of the next frame from the last ones:
 
 - The coarser a frame already is, the more every further step saves. That's true for text, films and sandstorms, just to a different degree, which it learns from the results.
 - Anything that was too large is made up for within a quarter of a second.
 - Droppable frames are a little coarser, because nothing depends on them. Things that don't move get finer for as long as there's room.
 - When everything changes at once, a frame can be ten times as large as expected. That one is never sent. The same frame is encoded again right away, as a keyframe that fits.
+- A keyframe may take the connection for a fifth of a second if it shows a page, because that stays. If everything moves, it gets less than half of that. Otherwise all the frames after it have to save: in four games at 5 Mbit/s, the next quarter of a second looked much worse (67 instead of 80 as VMAF), and the keyframe itself came later, too.
 
 This is what two real clients see of a wild scene with 720 lines, over connections with 15 ms in each direction:
 
@@ -210,7 +243,9 @@ This is what two real clients see of a wild scene with 720 lines, over connectio
 
 With the same number of bits, the frames look as good as before, and a calm scene needs a fifth to a twentieth of them.
 
-**Encoders are only trusted so far.** They get bits for the time that has really passed ([`pace.rs`](../crates/lanlah-video/src/pace.rs)), because a film has fewer frames than a game. One that sends too much for several seconds is replaced ([`audit.rs`](../crates/lanlah-video/src/audit.rs)), and if the graphics card fails, the processor takes over. Two frames that nobody sees show whether an encoder does what it's told. If it doesn't, it manages the size of its frames itself, and so does every AV1 encoder on a graphics card, because none could be tested yet. Encoders like that use two or three times what they have if you change the number too often. So they only hear about the usual amount, and only rarely ([`purse.rs`](../crates/lanlah-video/src/purse.rs)). Some insert a keyframe when the number rises above the first one, so the first number they hear is the highest there can ever be. And some insert a keyframe one frame too late if that one would be droppable. They get another frame before it, which nobody sees.
+NVIDIA's cards can do this themselves, and look at every frame twice for it. That looks just as good, but not better. They always use everything there is, so whatever is late once stays late: between two real clients with a limit of 20 Mbit/s, frames took 109 ms instead of 22. And when the limit fell from 10 to 1 Mbit/s, the card sent next to nothing for two seconds. So LANlah decides there as well.
+
+**Encoders are only trusted so far.** They get bits for the time that has really passed ([`pace.rs`](../crates/lanlah-video/src/pace.rs)), because a film has fewer frames than a game. One that sends too much for several seconds is replaced ([`audit.rs`](../crates/lanlah-video/src/audit.rs)), and if the graphics card fails, the processor takes over. Up to three frames that nobody sees show how large frames like this one get, and whether an encoder does what it's told. If it doesn't, it manages the size of its frames itself, and so does every AV1 encoder that LANlah only reaches through Windows, because none could be tested yet. Encoders like that use two or three times what they have if you change the number too often. So they only hear about the usual amount, and only rarely ([`purse.rs`](../crates/lanlah-video/src/purse.rs)). Some insert a keyframe when the number rises above the first one, so the first number they hear is the highest there can ever be. And some insert a keyframe one frame too late if that one would be droppable. They get another frame before it, which nobody sees.
 
 **Low latency.** Windows only checks its timers every 16 ms unless a program asks for more, and some encoders check them all the time. So LANlah asks for precise timers while someone is sharing or watching ([`timers.rs`](../crates/lanlah-punctual/src/timers.rs)), and lets encoders run as fast as they can, which costs 0.1 to 0.3 dB. With this, an Intel graphics card needs 13 ms for a frame with 1080 lines in HEVC instead of 25 to 44, and 8 ms for one with 720 lines instead of 18 to 43.
 
@@ -239,7 +274,7 @@ When a frame has been missing for longer than it takes to send it again, the vie
 
 Only text that has moved in the meantime starts from scratch, because that's just as small then, and sharper. While nothing at all gets through to a viewer, nothing is encoded for them. So a laptop that goes to sleep while watching doesn't cost the others anything.
 
-The processor does this, and so does the graphics card on Linux, because Vulkan lets LANlah choose which older frame the next one builds on ([`shelf.rs`](../crates/lanlah-video/src/vulkan/shelf.rs)). Elsewhere, graphics cards still use keyframes: on Windows, few of their encoders can go back to an older frame, and on a Mac, only a mode that drops frames as soon as bits are scarce can do it.
+The processor does this, and so does the graphics card on Linux, because Vulkan lets LANlah choose which older frame the next one builds on ([`shelf.rs`](../crates/lanlah-video/src/vulkan/shelf.rs)). On Windows, cards from NVIDIA and AMD do it too. They say with every frame what they've really kept, and only that counts. All others still use keyframes: through Windows, few encoders can go back to an older frame, and on a Mac, only a mode that drops frames as soon as bits are scarce can do it.
 
 **Sound** is only recorded while someone is listening to it. For a window, it's the sound of its program. For a screen, it's everything except LANlah, so nobody hears their own voice come back.
 
@@ -297,7 +332,7 @@ A file is identified by its content, not by its name. [`pack.rs`](../crates/lanl
 - **What moves between whom** is recorded in a [ledger](../crates/lanlah-engine/src/depot/ledger.rs) for each file. While someone has its details open, the engine reads it four times a second and asks the others how much they have.
 - **Single files from a folder.** To look inside a folder, only the listing is downloaded ([`actor/inside.rs`](../crates/lanlah-engine/src/actor/inside.rs)). Files that aren't wanted are treated as if they were already here, so nobody is ever asked for them. You can change the selection during the download: parts that are being written are finished, everything that's no longer wanted is deleted, and it continues. To others, these parts look like any others, so this works with older versions too.
 - **Your own files are safe.** If a file is complete and something else already has its name, that one is renamed, unless the new file contains everything that's in it. After a power cut, files can be too short or full of zeros, and nobody needs those.
-- **Resuming after a restart** needs a record of which parts have arrived. It's written every 15 seconds, after making sure that they really are on the disk.
+- **Resuming after a restart** needs a record of which parts have arrived. It's written every 15 seconds, after making sure that they really are on the disk. When LANlah quits, it's written at once, because a busy disk can take longer than there's time. If something turns out to be missing after all, that's noticed at the end, when the whole file is checked once more.
 - **Who gets what** is decided again for every single request, by the part that knows the history: only members, only what was sent while they were in the group, and large files only if the sender allows it ([`actor/files.rs`](../crates/lanlah-engine/src/actor/files.rs)).
 - **Files that LANlah stores by itself** are in numbered folders under their real names, so you can find them without LANlah too ([`rack.rs`](../crates/lanlah-engine/src/depot/rack.rs)). Files you've saved somewhere stay there until you delete them.
 - **Names from other systems** are adjusted: `aux.txt`, `a:b`, two names that differ only in upper and lower case, or one that's far too long ([`names.rs`](../crates/lanlah-files/src/names.rs)).
@@ -306,6 +341,45 @@ A file is identified by its content, not by its name. [`pack.rs`](../crates/lanl
 Files never get in the way of voice, because they go through the same [queue](#voice) and come last there.
 
 **Pictures** are opened on a separate thread, no larger than they're shown and the right way up ([`open.rs`](../crates/lanlah-pictures/src/open.rs)). They come from other people, so none of the decoders is written in C, their memory is limited, and one that panics doesn't take LANlah down with it. JPEG, PNG, GIF, WebP, BMP, TIFF, ICO and QOI use [image](https://github.com/image-rs/image), AVIF uses [rav1d](https://github.com/memorysafety/rav1d), and JPEG XL uses [jxl-rs](https://github.com/libjxl/jxl-rs), the same decoder that browsers use.
+
+## Videos
+
+```
+ parts that arrive ─► demand ─► projector ─► pictures ─► window
+        ▲                │      (a process   sound ────► speakers
+        └── which parts ─┘       of its own)
+            are needed
+```
+
+**A video is a file,** and its [parts](#files) can come in any order, from everyone who has them at the same time. So watching one only means asking for the right parts: first the ones the player is waiting for, then the next 30 seconds ([`demand.rs`](../crates/lanlah-engine/src/depot/demand.rs)). If you jump somewhere else, everything that's no longer needed is called off. Whatever has arrived is stored like a file of which you only want some parts, so **Download** gets the rest, and nothing comes twice.
+
+**FFmpeg plays it.** Nothing else knows as many formats as [FFmpeg](https://ffmpeg.org), and it's fast: on one thread, it decodes 120 frames of H.264 in 1080p per second, while decoders written in Rust manage 32 to 36. LANlah contains the parts of it that it needs, under the LGPL and compiled from source ([`vendor/ffmpeg`](../vendor/ffmpeg/README.md)). Only AV1 is decoded by [rav1d](https://github.com/memorysafety/rav1d) if the graphics card can't do it.
+
+**In a process of its own.** FFmpeg is written in C, and videos come from other people. So LANlah starts itself once more to open one ([`booth.rs`](../crates/lanlah-films/src/booth.rs)). That process gets bytes and returns pictures and sound ([`projector.rs`](../crates/lanlah-films/src/projector.rs)). If a damaged video or a driver crashes it, LANlah says so, and everything else goes on.
+
+**Behind walls.** Two pipes are all that this process needs, so it gets nothing else: no files of the user, no network and no other programs ([`walls.rs`](../crates/lanlah-films/src/walls.rs)). If someone breaks into FFmpeg with a prepared video, that's where it ends.
+
+| | Files | Network and other programs |
+|---|---|---|
+| Windows | An app container without a single permission, like those of apps from the store | The same one, in a job for one process |
+| macOS | The sandbox of the system | The same one |
+| Linux | Landlock, since kernel 5.13 | A seccomp filter |
+
+On Linux and macOS, the process builds these walls around itself before it hears about the video. Windows can only do that for a process that is just being started. It also wants an entry in its list of containers then, with a folder. So LANlah creates both, starts the process, and deletes them again: nothing stays on the computer. The graphics card works behind all of them. If one isn't possible, for example with an old kernel or because a company doesn't allow it, videos play anyway, and the log says what's missing. In the tests, somebody sits behind the walls and tries to read, write, connect and start something.
+
+**The graphics card helps where it can** ([`card.c`](../crates/lanlah-films/native/card.c)). For five seconds of video in 1080p with 60 frames per second, the processor works 2.6 to 3.2 seconds on its own, and 0.3 to 0.6 seconds with the help of an Intel UHD 630. Getting the frames back from the card is the slow part, so on Windows the card also scales them to the size in which they're seen. That doubles the speed with 4K. It's always the system's default card, because waking the large one of a laptop takes 0.7 seconds. If a card refuses a format or breaks, the processor goes on from the last keyframe. On Linux, this is off at first, because it has been tried with too few drivers. On Macs, VP9 stays with the processor, because VideoToolbox takes two seconds to begin with it. Wherever the tests run, they compare every graphics card with the processor, frame by frame, including the Macs at GitHub.
+
+**HDR without the glare.** Many phones record in HDR. There, a sheet of paper is as bright as anywhere else, but the sun can be fifty times brighter, and an ordinary screen has nothing left for it. FFmpeg would show everything that's brighter than paper as white, so a bright sky loses its clouds. LANlah measures every frame, follows its brightness slowly as long as it's the same scene, and moves the bright parts closer together, with a formula that FFmpeg has from [libplacebo](https://libplacebo.org). What isn't brighter than paper stays as it is, unless there's something in the picture that needs the room. FFmpeg needs 12.6 ms to do that to a frame with 1080 lines, because it turns every pixel into red, green and blue and back. LANlah has a table for the brightness and the tints as they are in the video, and only makes those parts of it that a frame needs ([`glare.c`](../crates/lanlah-films/native/glare.c)). That takes 2.5 ms, including the measurement. A 4K video from a phone reaches 99 frames per second in full screen that way instead of 48.
+
+**A gap behind every row.** FFmpeg changes colours and sizes in blocks. On ARM processors, a block at the end of a row can go a few pixels beyond it, and with several threads, that's the start of a row that somebody else has just finished. You'd see a few dots flicker on the left edge. So if the length of a row isn't a multiple of 64, the frame is painted somewhere with a gap behind every row first, and then copied (`make_room` in [`film.c`](../crates/lanlah-films/native/film.c)).
+
+**Sound sets the pace.** You can hear it when sound is stretched, but nobody sees that a picture is a few milliseconds early. So the clock of a video follows what the speakers have played ([`clock.rs`](../crates/lanlah-films/src/clock.rs)), and every picture is shown when it's its turn ([`film.rs`](../crates/lanlah-films/src/film.rs)). If something is missing, both wait.
+
+**Jumping around.** A video can only begin at a keyframe, and those are often many seconds apart. While you drag along the line, you see the closest one right away. When you let go, LANlah decodes from the keyframe before that place up to the exact picture. Some formats have no list of their keyframes. There, it goes a little back from that place, and further if that wasn't enough.
+
+**Everyone gets a trailer.** While the sender's computer calculates the hashes of a video, it also looks at up to 100 places in it, for four seconds at most ([`films.rs`](../crates/lanlah-engine/src/films.rs)). That results in a small file with one large picture and many small ones, about 100 kB, which everyone gets along with the message. So you can look through a video before any of it has arrived.
+
+**Cutting copies,** it doesn't encode. That takes seconds even for a long video, and nothing gets worse. But a part can only begin with a keyframe, and the index of many files says when that is decoded and not when it's shown, which can be several frames later. So LANlah goes by the picture it has really shown to you, and a test checks for every format that this is the first one of the part. The result is a file of its own, MP4 if possible and otherwise MKV, with its index at the front ([`cut.c`](../crates/lanlah-films/native/cut.c)).
 
 ## Startup
 
@@ -342,14 +416,14 @@ LANlah uses [iced](https://iced.rs), which draws on the graphics card and only w
 - mirrored layouts ([`row.rs`](../crates/lanlah-app/src/ui/row.rs))
 - a list that keeps its place while messages arrive above and below ([`list.rs`](../crates/lanlah-app/src/ui/list.rs))
 - pictures that open in the background, fade in over a preview of their colours, and are unloaded when nobody looks at them anymore ([`print.rs`](../crates/lanlah-app/src/ui/print.rs), [`gallery.rs`](../crates/lanlah-app/src/ui/gallery.rs))
-- the line and everything attached to it ([`switchboard.rs`](../crates/lanlah-app/src/ui/switchboard.rs), [`wire.rs`](../crates/lanlah-app/src/ui/wire.rs)), what can be done with the dots on it ([`beads.rs`](../crates/lanlah-app/src/ui/beads.rs)), and the hints ([`hint.rs`](../crates/lanlah-app/src/ui/hint.rs))
+- the line and everything attached to it ([`switchboard.rs`](../crates/lanlah-app/src/ui/switchboard.rs), [`wire.rs`](../crates/lanlah-app/src/ui/wire.rs)), when it breaks ([`bond.rs`](../crates/lanlah-app/src/ui/bond.rs)), what can be done with the dots on it ([`beads.rs`](../crates/lanlah-app/src/ui/beads.rs)), and the hints ([`hint.rs`](../crates/lanlah-app/src/ui/hint.rs))
 - opening exactly the graphics card the user has chosen ([`render.rs`](../crates/lanlah-app/src/render.rs))
 
 A speaker's volume changes twenty times a second. This doesn't go through the application. The thread that receives it stores it, and everything that swings with the voice reads it when the next frame is drawn ([`loudness.rs`](../crates/lanlah-app/src/ui/loudness.rs)).
 
 **Before there's a window,** there's the logo, on Windows. A large graphics card can take up to a second and a half to wake up, and without it nothing can draw the window. So the first thing LANlah does is to start a thread that paints the logo with the processor ([`splash.rs`](../crates/lanlah-app/src/splash.rs)). It's on the screen 30 ms after the program was launched. All it needs are four shapes ([`paint.rs`](../crates/lanlah-app/src/splash/paint.rs)), and where they are depends only on the time ([`run.rs`](../crates/lanlah-app/src/splash/run.rs)), so a slow computer shows fewer pictures of the same movement. A picture takes less than 2 ms. The system shows it as a window that can't be pressed or focused and that no list of windows knows ([`float.rs`](../crates/lanlah-desktop/src/float.rs)).
 
-Meanwhile, the real window opens under a veil: for Windows it's there and has the focus, but nobody sees it empty. With its first picture, the plate of the logo opens until it's exactly as large as the window, the veil is lifted, and the ball lands where the entrance below begins. The two threads only exchange a few facts behind a lock, and nobody touches a window while holding it. Windows asks the thread of the window about that, and both would wait for each other forever. Whatever goes wrong, the veil is gone when the thread ends. A window that comes back from the tray gets the logo only if it needs more than 0.2 seconds.
+Meanwhile, the real window opens under a veil: for Windows it's there and has the focus, but nobody sees it empty. As soon as the window has its first picture and the ball has drawn the logo once, which takes a second, the plate of the logo opens until it's exactly as large as the window, the veil is lifted, and the ball lands where the entrance below begins. The two threads only exchange a few facts behind a lock, and nobody touches a window while holding it. Windows asks the thread of the window about that, and both would wait for each other forever. Whatever goes wrong, the veil is gone when the thread ends. A window that comes back from the tray gets the logo only if it needs more than 0.2 seconds.
 
 macOS lets the icon in the Dock jump until there's a window. Desktops on Linux show it with the pointer, and LANlah tells them when it's there ([`activation.rs`](../crates/lanlah-desktop/src/activation.rs)).
 

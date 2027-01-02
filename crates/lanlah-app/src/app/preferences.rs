@@ -229,6 +229,9 @@ pub(crate) enum Change {
     LargeRoom(u32),
     Fetch(Fetch),
     FetchLarge(bool),
+    FetchFilms(bool),
+    /// In mebibytes.
+    FilmRoom(u32),
     /// The folder for downloads, or `None` for the usual one.
     Downloads(Option<PathBuf>),
     /// Whether to ask every time.
@@ -246,6 +249,8 @@ pub(crate) enum Change {
     Adapter(Option<Adapter>),
     Backend(Backend),
     Vsync(bool),
+    /// Whether the graphics card decodes films.
+    FilmsOnCard(bool),
     Visible(bool),
     CommonTime(bool),
     SendLimit(u16),
@@ -258,6 +263,10 @@ pub(crate) enum Change {
 }
 
 impl Change {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one short arm per setting reads best in one place"
+    )]
     pub(crate) fn apply(self, settings: &mut Settings) {
         match self {
             Self::Theme(theme) => settings.appearance.theme = theme,
@@ -339,6 +348,8 @@ impl Change {
             Self::LargeRoom(mebibytes) => settings.files.large_room = mebibytes,
             Self::Fetch(fetch) => settings.files.fetch = fetch,
             Self::FetchLarge(on) => settings.files.fetch_large = on,
+            Self::FetchFilms(on) => settings.files.fetch_films = on,
+            Self::FilmRoom(mebibytes) => settings.files.film_room = mebibytes,
             Self::Downloads(folder) => settings.files.folder = folder,
             Self::ChoosePlace(on) => settings.files.choose = on,
             Self::Give(on) => settings.files.give = on,
@@ -349,6 +360,7 @@ impl Change {
             Self::Adapter(adapter) => settings.graphics.adapter = adapter,
             Self::Backend(backend) => settings.graphics.backend = backend,
             Self::Vsync(on) => settings.graphics.vsync = on,
+            Self::FilmsOnCard(on) => settings.graphics.films = on,
             Self::Visible(on) => settings.network.visible = on,
             Self::CommonTime(on) => settings.network.common_time = on,
             Self::SendLimit(megabits) => settings.network.upload = megabits,

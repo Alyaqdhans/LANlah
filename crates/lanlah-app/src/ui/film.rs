@@ -15,7 +15,7 @@ use iced::advanced::graphics::Viewport;
 use iced::{Point, Rectangle};
 use iced_wgpu::primitive::{Pipeline, Primitive, Renderer as _};
 use iced_wgpu::wgpu;
-use lanlah_engine::{Colours, Planes, Size, Viewer};
+use lanlah_engine::{Canvas, Colours, Planes, Size, Viewer};
 
 use crate::render::Renderer;
 
@@ -28,13 +28,82 @@ pub(crate) const USUAL: Size = Size::new(16, 9);
 
 thread_local! {
     /// Everything that was drawn since the last time somebody asked.
-    static PROJECTED: RefCell<Vec<Arc<Planes>>> = const { RefCell::new(Vec::new()) };
+    static PROJECTED: RefCell<Vec<Sheet>> = const { RefCell::new(Vec::new()) };
+}
+
+/// A picture as brightness and colours, wherever it comes from.
+#[derive(Clone, Debug)]
+pub(crate) enum Sheet {
+    /// Somebody shows it, or it belongs to what a film looks like.
+    Planes(Arc<Planes>),
+    /// It is from a film.
+    Canvas(Arc<Canvas>),
+}
+
+impl From<Arc<Planes>> for Sheet {
+    fn from(planes: Arc<Planes>) -> Self {
+        Self::Planes(planes)
+    }
+}
+
+impl From<Arc<Canvas>> for Sheet {
+    fn from(canvas: Arc<Canvas>) -> Self {
+        Self::Canvas(canvas)
+    }
+}
+
+impl Sheet {
+    fn size(&self) -> Size {
+        match self {
+            Self::Planes(planes) => planes.size(),
+            Self::Canvas(canvas) => {
+                let (width, height) = canvas.size();
+                Size::new(width, height)
+            }
+        }
+    }
+
+    fn colours(&self) -> Colours {
+        match self {
+            Self::Planes(planes) => planes.colours(),
+            Self::Canvas(_) => Colours::Shared,
+        }
+    }
+
+    fn brightness(&self) -> &[u8] {
+        match self {
+            Self::Planes(planes) => planes.brightness(),
+            Self::Canvas(canvas) => canvas.light(),
+        }
+    }
+
+    fn colour(&self) -> &[u8] {
+        match self {
+            Self::Planes(planes) => planes.colour(),
+            Self::Canvas(canvas) => canvas.colour(),
+        }
+    }
+
+    /// Whether it is this very picture, and not only one that looks the same.
+    pub(crate) fn is(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Planes(one), Self::Planes(other)) => Arc::ptr_eq(one, other),
+            (Self::Canvas(one), Self::Canvas(other)) => Arc::ptr_eq(one, other),
+            _ => false,
+        }
+    }
 }
 
 /// Draws a picture. Pictures with the same key replace each other.
-pub(crate) fn project(renderer: &mut Renderer, bounds: Rectangle, key: u64, planes: Arc<Planes>) {
-    PROJECTED.with_borrow_mut(|projected| projected.push(Arc::clone(&planes)));
-    renderer.draw_primitive(bounds, Slide { key, planes });
+pub(crate) fn project(
+    renderer: &mut Renderer,
+    bounds: Rectangle,
+    key: u64,
+    sheet: impl Into<Sheet>,
+) {
+    let sheet = sheet.into();
+    PROJECTED.with_borrow_mut(|projected| projected.push(sheet.clone()));
+    renderer.draw_primitive(bounds, Slide { key, sheet });
 }
 
 /// Draws the newest picture of a show. Returns whether there is one yet. When something else
@@ -80,7 +149,7 @@ pub(crate) fn snap(place: Rectangle, density: f32) -> Rectangle {
 }
 
 /// The pictures that were drawn since the last time this was asked.
-pub(crate) fn projected() -> Vec<Arc<Planes>> {
+pub(crate) fn projected() -> Vec<Sheet> {
     PROJECTED.take()
 }
 
@@ -88,7 +157,7 @@ pub(crate) fn projected() -> Vec<Arc<Planes>> {
 #[derive(Debug)]
 struct Slide {
     key: u64,
-    planes: Arc<Planes>,
+    sheet: Sheet,
 }
 
 impl Primitive for Slide {
@@ -134,7 +203,7 @@ struct Reel {
     buffers: [Buffer; BUFFERS],
     /// The picture in the textures. As long as it is kept here, nobody paints
     /// over it, so it can be told from the next one.
-    shown: Option<Arc<Planes>>,
+    shown: Option<Sheet>,
     /// When it was looked at last.
     used: Instant,
 }
@@ -222,7 +291,7 @@ impl Projector {
 
     /// Makes sure that the textures contain the picture.
     fn load(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, slide: &Slide) {
-        let (size, colours) = (slide.planes.size(), slide.planes.colours());
+        let (size, colours) = (slide.sheet.size(), slide.sheet.colours());
         let is_fitting = |reel: &Reel| (reel.size, reel.colours) == (size, colours);
         if !self.reels.get(&slide.key).is_some_and(is_fitting) {
             let reel = self.reel(device, size, colours);
@@ -232,16 +301,16 @@ impl Projector {
             return;
         };
         reel.used = Instant::now();
-        let is_shown = |shown: &Arc<Planes>| Arc::ptr_eq(shown, &slide.planes);
-        if !reel.shown.as_ref().is_some_and(is_shown) && reel.fill(device, queue, &slide.planes) {
-            reel.shown = Some(Arc::clone(&slide.planes));
+        let is_shown = |shown: &Sheet| shown.is(&slide.sheet);
+        if !reel.shown.as_ref().is_some_and(is_shown) && reel.fill(device, queue, &slide.sheet) {
+            reel.shown = Some(slide.sheet.clone());
         }
     }
 }
 
 impl Reel {
     /// Hands a picture over. Returns whether there was a buffer for it.
-    fn fill(&self, device: &wgpu::Device, queue: &wgpu::Queue, planes: &Planes) -> bool {
+    fn fill(&self, device: &wgpu::Device, queue: &wgpu::Queue, sheet: &Sheet) -> bool {
         let free = |buffer: &&Buffer| buffer.is_free.load(Ordering::Acquire);
         let Some(Buffer { buffer, is_free }) = self.buffers.iter().find(free) else {
             // The graphics adapter is busy. The next picture is not far away.
@@ -254,7 +323,7 @@ impl Reel {
         {
             let mut memory = buffer.slice(..).get_mapped_range_mut();
             let (brightness, colour) = memory.split_at_mut(middle as usize);
-            let targets = [(brightness, planes.brightness()), (colour, planes.colour())];
+            let targets = [(brightness, sheet.brightness()), (colour, sheet.colour())];
             for ((target, source), width) in targets.into_iter().zip(rows) {
                 let targets = target.chunks_mut(stride(width) as usize);
                 let width = width as usize;
@@ -453,7 +522,7 @@ mod tests {
         let target = paper(&device, [width * pictures.len() as u32, height]);
         let slides = (0..).zip(pictures).map(|(key, planes)| Slide {
             key,
-            planes: Arc::new(planes),
+            sheet: Arc::new(planes).into(),
         });
         let slides: Vec<_> = slides.collect();
         for slide in &slides {
@@ -590,7 +659,7 @@ mod tests {
             for source in [Size::new(1920, 1080), Size::new(960, 540)] {
                 let slide = Slide {
                     key: 0,
-                    planes: Arc::new(lines(source)),
+                    sheet: Arc::new(lines(source)).into(),
                 };
                 projector.load(&device, &queue, &slide);
                 for place in [[668, 376], [1386, 780], [1920, 1080], [2560, 1440]] {

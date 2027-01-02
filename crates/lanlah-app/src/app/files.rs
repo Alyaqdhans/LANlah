@@ -16,6 +16,7 @@ use lanlah_engine::wire::order::Right;
 use lanlah_engine::{Command, Draft, Event, FileDetails, FileInfo, FileNote, FileState};
 use lanlah_engine::{FileTrouble, Notice, Pick, Refusal, Way, Whereabouts};
 
+use super::cutting::Whole;
 use super::dialog::{self, Question};
 use super::{App, Message, Tone, plugins};
 use crate::ui::i18n::{self, Phrase};
@@ -146,6 +147,8 @@ pub(crate) struct Attached {
     /// What it is called as long as nothing else is known.
     pub(crate) name: String,
     pub(crate) draft: Draft,
+    /// The film that it is, or that it is a part of.
+    pub(crate) film: Option<Whole>,
 }
 
 impl Attached {
@@ -195,6 +198,12 @@ pub(crate) struct State {
 }
 
 impl State {
+    /// A number for the next file that is attached.
+    pub(super) const fn number(&mut self) -> u64 {
+        self.last += 1;
+        self.last
+    }
+
     /// Everything that is on its way.
     pub(crate) fn arriving(&self) -> impl Iterator<Item = AttachmentId> {
         let infos = self.infos.iter().filter(|(_, info)| {
@@ -270,6 +279,7 @@ pub(crate) const fn trouble(trouble: &FileTrouble, is_own: bool) -> Phrase {
         (FileTrouble::Gone, true) => Phrase::OriginalGone,
         (FileTrouble::Gone, false) => Phrase::FileGone,
         (FileTrouble::Changed, _) => Phrase::OriginalChanged,
+        (FileTrouble::Uncut, _) => Phrase::FilmUncut,
         _ => Phrase::DiskBroken,
     }
 }
@@ -552,7 +562,7 @@ impl App {
     }
 
     /// Gets files ready to be sent with the next message.
-    fn send_along(&mut self, conversation: ConversationId, paths: Vec<PathBuf>) {
+    pub(super) fn send_along(&mut self, conversation: ConversationId, paths: Vec<PathBuf>) {
         let Some(chat) = self.chats.get_mut(&conversation) else {
             return;
         };
@@ -565,15 +575,21 @@ impl App {
             if chat.files.len() == MAX_ATTACHMENTS {
                 break;
             }
-            self.files.last += 1;
+            let number = self.files.number();
             let name = path.file_name().unwrap_or(path.as_os_str());
+            let name = name.to_string_lossy().into_owned();
+            let film = lanlah_engine::is_film(&name).then(|| Whole {
+                path: path.clone(),
+                part: None,
+            });
             chat.files.push(Attached {
-                number: self.files.last,
-                name: name.to_string_lossy().into_owned(),
+                number,
+                name,
                 draft: Draft::Packing(Way::default()),
+                film,
             });
             commands.push(Command::Attach {
-                draft: self.files.last,
+                draft: number,
                 conversation,
                 path,
             });
@@ -598,14 +614,15 @@ impl App {
             return;
         }
         chat.is_armed = false;
-        self.files.last += 1;
+        let number = self.files.number();
         chat.files.push(Attached {
-            number: self.files.last,
+            number,
             name: name.clone(),
             draft: Draft::Packing(Way::default()),
+            film: None,
         });
         self.send(Command::Paste {
-            draft: self.files.last,
+            draft: number,
             conversation,
             name,
             picture,
@@ -1009,6 +1026,8 @@ mod tests {
                 state: news,
                 picked: None,
                 standings,
+                watched: None,
+                made_room: false,
             };
             state.hear(vec![(of(position), info)])
         };

@@ -145,8 +145,8 @@ phrases! {
     MoveInTitle: "Welcome back", "أهلًا بعودتك";
     MoveInText: "What is the password of {a}?", "ما كلمة مرور {a}؟";
     Password: "Password", "كلمة المرور";
-    ShowPassword: "Show the password", "إظهار كلمة المرور";
-    HidePassword: "Hide the password", "إخفاء كلمة المرور";
+    PasswordIsHidden: "The password is hidden", "كلمة المرور مخفية";
+    PasswordIsShown: "The password is visible", "كلمة المرور ظاهرة";
     OpeningFile: "Opening", "جارٍ الفتح";
     WrongPassword: "That's not the password", "كلمة المرور غير صحيحة";
     FileDamaged: "This file is damaged", "هذا الملف تالف";
@@ -433,6 +433,7 @@ phrases! {
     /// Files
     Attach: "Send files", "إرسال ملفات";
     AttachFiles: "Files", "ملفات";
+    AttachPart: "Part of a video", "جزء من فيديو";
     AttachFolder: "A whole folder", "مجلد كامل";
     LetGo: "Drop to send to {a}", "أفلت للإرسال إلى {a}";
     WaitsForFiles: "Will be sent as soon as its files are ready", "تُرسل بمجرد أن تجهز ملفاتها";
@@ -450,6 +451,9 @@ phrases! {
     PauseKeeps: "Pause, and keep what has arrived", "إيقاف مؤقت مع الاحتفاظ بما وصل";
     CancelDeletes: "Cancel, and delete what has arrived", "إلغاء وحذف ما وصل";
     GoOn: "Resume", "متابعة";
+    PauseDownload: "Pause the download", "إيقاف التنزيل مؤقتًا";
+    GoOnDownload: "Resume the download", "متابعة التنزيل";
+    CancelDownload: "Cancel the download", "إلغاء التنزيل";
     LookInside: "Look inside", "تصفح المحتوى";
     PickFolder: "Select everything in it", "تحديد كل ما فيه";
     DropFolder: "Select nothing in it", "إلغاء تحديد ما فيه";
@@ -499,6 +503,7 @@ phrases! {
     ToThem: "Sent to them", "ما أُرسل إلى هذا الشخص";
     AlmostThere: "It has arrived, and your system is checking it", "وصل، والنظام يتحقق منه الآن";
     FileGone: "It's not here anymore", "لم يعد موجودًا هنا";
+    FileMadeRoom: "Deleted here to make room for newer files", "حُذف من هنا لإفساح المجال لملفات أحدث";
     OriginalGone: "The original isn't where it was, so nobody can download it",
         "لم يعد الأصل في مكانه، فلا يستطيع أحد تنزيله";
     OriginalChanged: "It has changed since it was sent, so nobody can download it",
@@ -553,6 +558,8 @@ phrases! {
         "هذه بداية محادثتك مع {a}.";
     BeginningGroup: "This is the beginning of {a}.", "هذه بداية {a}.";
     Forgotten: "Older messages are no longer kept.", "لم تعد الرسائل الأقدم محفوظة.";
+    ForgottenAfter: "Older messages were deleted after {a}.", "حُذفت الرسائل الأقدم بعد {a}.";
+    ForgottenCleared: "You deleted the older messages.", "حذفت الرسائل الأقدم.";
     YouBlocked: "You've blocked this person", "لقد حظرت هذا الشخص";
     IsWriting: "{a} is typing…", "{a} يكتب…";
     TwoWriting: "{a} and {b} are typing…", "{a} و{b} يكتبان…";
@@ -575,10 +582,16 @@ phrases! {
     MicrophoneIsOff: "Microphone is off", "الميكروفون مكتوم";
     SoundIsOn: "Sound is on", "الصوت يعمل";
     SoundIsOff: "Sound is off", "الصوت متوقف";
+    // Without a call, nobody has to think that the microphone is on all the time.
+    MicrophoneOnInCalls: "Microphone on in calls", "الميكروفون يعمل في المكالمات";
+    MicrophoneOffInCalls: "Microphone off in calls", "الميكروفون مكتوم في المكالمات";
+    SoundOnInCalls: "Sound on in calls", "الصوت يعمل في المكالمات";
+    SoundOffInCalls: "Sound off in calls", "الصوت متوقف في المكالمات";
     NoiseIsRemoved: "Noise removal is on", "إزالة الضجيج تعمل";
     NoiseIsKept: "Noise removal is off", "إزالة الضجيج متوقفة";
     ShowIsOn: "Screen sharing is on", "مشاركة الشاشة تعمل";
     ShowIsOff: "Screen sharing is off", "مشاركة الشاشة متوقفة";
+    Options: "Options", "الخيارات";
     Sound: "Sound", "الصوت";
     NoiseRemoval: "Noise removal", "إزالة الضجيج";
     LostTheLine: "Waiting {a}", "في الانتظار {a}";
@@ -604,6 +617,8 @@ phrases! {
     WhatToShow: "What do you want to share?", "ماذا تريد أن تشارك؟";
     ShowSomething: "Share a screen or a window", "شارك شاشة أو نافذة";
     ShowSomethingElse: "Share something else or change the quality", "غيّر ما تشاركه أو جودته";
+    ShareAnother: "Share something else", "مشاركة شيء آخر";
+    MoreSettings: "More settings", "مزيد من الإعدادات";
     ScreenNumber: "Screen {a}", "الشاشة {a}";
     NothingToShow: "Looking for screens and windows", "جارٍ البحث عن الشاشات والنوافذ";
     ShowingNeedsMore: "Screen sharing needs macOS 14 or newer",
@@ -612,17 +627,33 @@ phrases! {
     StopShowing: "Stop sharing", "إيقاف المشاركة";
     ShowsScreen: "Sharing a screen", "مشاركة شاشة";
     ShowsWindow: "Sharing a window", "مشاركة نافذة";
-    NobodyWatches: "Nobody is watching yet", "لا أحد يشاهد بعد";
+    WhoWatches: "Who's watching", "من يشاهد";
+    NobodyWatches: "Nobody is watching right now", "لا أحد يشاهد الآن";
+    NobodyWatchesHint: "Nothing is sent until someone starts watching", "لا يُرسل شيء حتى يبدأ أحد بالمشاهدة";
+    WatchersUnknown: "{a} has an older version of LANlah, which doesn't say who else is watching",
+        "لدى {a} إصدار أقدم من LANlah لا يذكر من يشاهد غيرك";
     FillScreen: "Full screen", "ملء الشاشة";
     LeaveFullScreen: "Leave full screen", "الخروج من ملء الشاشة";
     ShowNumbers: "Connection details", "تفاصيل الاتصال";
     DetachShow: "Open in a separate window", "فتح في نافذة مستقلة";
     AttachShow: "Bring it back", "إعادته إلى مكانه";
-    ShowIsApart: "Own window", "نافذة مستقلة";
-    StayOnTop: "Keep on top", "إبقاؤه في المقدمة";
-    NotOnTop: "Don't keep on top", "عدم إبقائه في المقدمة";
-    HearShow: "Turn on its sound", "تشغيل صوت الشاشة";
-    SilenceShow: "Turn off its sound", "كتم صوت الشاشة";
+    PlayFilm: "Play", "تشغيل";
+    FilmIsApart: "Playing in its own window", "يعمل في نافذة مستقلة";
+    FilmBroken: "This video is damaged", "هذا الفيديو تالف";
+    FilmOpens: "Opening the video…", "جارٍ فتح الفيديو…";
+    CutFilm: "Send only a part of it", "إرسال جزء منه فقط";
+    CutHint: "Drag the two ends of the line to choose a part", "اسحب طرفي الخط لاختيار الجزء الذي تريده";
+    CutStiff: "A part of this video has to begin where the video does. Drag the right end to choose where it stops",
+        "لا يمكن أن يبدأ جزء من هذا الفيديو إلا من أوله. اسحب الطرف الأيمن لتحديد نهايته";
+    TakePart: "Attach this part", "إرفاق هذا الجزء";
+    TakeWhole: "Attach all of it", "إرفاقه كاملًا";
+    Roughly: "about {a}", "نحو {a}";
+    FilmUncut: "This kind of video can't be cut. You can still send all of it", "لا يمكن قص هذا النوع من الفيديو، لكنك تستطيع إرساله كاملًا";
+    FilmUnknown: "LANlah can't play this kind of video. You can still download it", "لا يستطيع LANlah تشغيل هذا النوع من الفيديو، لكنك تستطيع تنزيله";
+    SoundOfFilm: "Sound track", "المسار الصوتي";
+    FilmWaits: "Nobody who has this video is online. It goes on as soon as someone comes back", "لا أحد ممن لديهم هذا الفيديو متصل الآن. سيستمر حالما يعود أحدهم";
+    IsNotOnTop: "Doesn't stay on top", "لا يبقى في المقدمة";
+    IsOnTop: "Stays on top", "يبقى في المقدمة";
     VolumeOfShow: "Volume of the shared screen", "مستوى صوت الشاشة";
     ShowIsSilent: "Others can see it, but they can't hear it", "يراه الآخرون لكنهم لا يسمعونه";
     PerSecond: "{a} per second", "{a} في الثانية";
@@ -653,6 +684,8 @@ phrases! {
     RuleKeep: "Keep messages {a}", "الاحتفاظ بالرسائل {a}";
     RuleRoom: "Use up to {a} for files on every computer", "تخصيص {a} للملفات على كل جهاز";
     RuleLarge: "Only send files from {a} once", "إرسال الملفات من {a} فأكثر مرة واحدة فقط";
+    RuleLast: "Always keep the last {a} messages", "الاحتفاظ دائمًا بآخر {a} رسالة";
+    RuleNotLast: "Delete old messages, even the last ones", "حذف الرسائل القديمة حتى الأخيرة منها";
     For: "for {a}", "لمدة {a}";
     ForEver: "forever", "دائمًا";
     Agree: "Agree", "أوافق";
@@ -671,6 +704,9 @@ phrases! {
     AsInSettings: "As in the settings", "كما في الإعدادات";
     AsUsual: "As usual", "كالمعتاد";
     ProposeRule: "Propose a rule…", "اقتراح قاعدة…";
+    LastMessages: "the last messages", "آخر الرسائل";
+    LastStay: "The last {a} always stay", "آخر {a} تبقى دائمًا";
+    LastGo: "Even the last ones go", "حتى الأخيرة تُحذف";
     VoteOn: "Vote on {a}", "التصويت على {a}";
     ProposeTitle: "How long does the group keep messages?", "كم تحتفظ المجموعة بالرسائل؟";
     ProposeHint: "More than half of you have to agree within three days. Everyone can still keep them longer or shorter on their own computer.",
@@ -812,6 +848,7 @@ phrases! {
     AddPeople: "Add people", "إضافة أشخاص";
     RemoveFromGroup: "Remove from group", "إزالة من المجموعة";
     LeaveGroup: "Leave group", "مغادرة المجموعة";
+    RemoveGroup: "Remove group", "إزالة المجموعة";
     EditGroup: "Edit group", "تعديل المجموعة";
     ClearHistory: "Clear history", "مسح السجل";
     ClearHistoryHint: "Clears this chat on your computer. The others keep theirs.",
@@ -821,6 +858,7 @@ phrases! {
     SendMessage: "Send message", "إرسال رسالة";
     Block: "Block", "حظر";
     Unblock: "Unblock", "إلغاء الحظر";
+    RemovePerson: "Remove from the list", "إزالة من القائمة";
     BlockHint: "They can't connect to you, and their messages in groups are hidden.",
         "لن يتمكن من الاتصال بك، وستُخفى رسائله في المجموعات.";
     Nickname: "Nickname", "اسم مستعار";
@@ -925,8 +963,14 @@ phrases! {
         "للشبكات التي لا يعثر فيها LANlah على الأشخاص تلقائيًا. ستجد عنوان صديقك في إعدادات الشبكة لديه.";
     LeaveGroupTitle: "Leave this group?", "مغادرة هذه المجموعة؟";
     LeaveGroupText: "You need an invitation to come back.", "ستحتاج إلى دعوة للعودة.";
+    RemoveGroupTitle: "Remove this group?", "إزالة هذه المجموعة؟";
+    RemoveGroupText: "It disappears from your list, together with everything that was said in it. The others keep theirs.",
+        "تختفي من قائمتك مع كل ما قيل فيها، وتبقى لدى الآخرين.";
     ClearHistoryTitle: "Clear this chat?", "مسح هذه المحادثة؟";
     BlockTitle: "Block this person?", "حظر هذا الشخص؟";
+    RemovePersonTitle: "Remove this person?", "إزالة هذا الشخص؟";
+    RemovePersonText: "Your chat with them is deleted from this computer too. When they're on the line again, they're back in the list.",
+        "تُحذف محادثتك معه من هذا الجهاز أيضًا. ويعود إلى القائمة عندما يتصل من جديد.";
     ClearEverythingTitle: "Clear all conversations?", "مسح كل المحادثات؟";
     ForgetTitle: "Delete older messages?", "حذف الرسائل الأقدم؟";
     ForgetText: "Some messages here are older than that. They're deleted from this computer, and the others keep theirs.",
@@ -979,6 +1023,16 @@ phrases! {
     GiveAgain: "Send them again without asking me", "إرسالها مجددًا دون سؤالي";
     GiveAgainHint: "People who missed one of your files get it as soon as they ask for it",
         "من فاته أحد ملفاتك يحصل عليه حالما يطلبه";
+    Films: "Videos", "الفيديوهات";
+    FilmsHint: "They play right in the chat, straight from someone who has them. Download only what you want to keep.",
+        "تعمل داخل المحادثة مباشرة ممن لديه نسخة منها، فلا تنزّل إلا ما تريد الاحتفاظ به.";
+    FetchFilms: "Download small videos automatically", "تنزيل الفيديوهات الصغيرة تلقائيًا";
+    FetchFilmsHint: "Like other small files, so they play even when nobody else is online",
+        "مثل بقية الملفات الصغيرة، فتعمل حتى دون أن يكون أحد متصلًا";
+    FilmRoom: "Space for videos you watched", "المساحة المخصصة لما شاهدته";
+    FilmRoomHint: "What you didn't download is deleted after a day, or earlier if this is full",
+        "ما لم تنزّله يُحذف بعد يوم، أو قبل ذلك إذا امتلأت";
+    FilmsWatched: "Videos you watched", "فيديوهات شاهدتها";
     Downloads: "Downloads", "التنزيلات";
     DownloadFolder: "Downloads folder", "مجلد التنزيلات";
     ChangeFolder: "Change", "تغيير";
@@ -1005,8 +1059,8 @@ phrases! {
     FocusText: "Text", "النصوص";
     FocusMotion: "Motion", "الحركة";
     ShowHeight: "Maximum height", "أقصى ارتفاع";
-    ShowHeightHint: "Viewers never get more than fits into their window",
-        "لا يصل إلى المشاهد أكثر مما تتسع له نافذته";
+    ShowHeightHint: "Everyone gets this size, however large their window is",
+        "يصل هذا الحجم إلى الجميع، مهما كان حجم نافذتهم";
     AsItIs: "Original", "كما هو";
     ShowRate: "Maximum frames per second", "أقصى عدد إطارات في الثانية";
     ShowBitrate: "Maximum megabits per second", "أقصى ميغابت في الثانية";
@@ -1137,12 +1191,20 @@ phrases! {
     SheetBlack: "Black", "أسود";
     SheetWhite: "White", "أبيض";
     WireColor: "Colour of the line", "لون الخط";
+    WireForAll: "{a}. Everyone sees your letter in this colour.",
+        "{a}. وبهذا اللون يرى الجميع حرفك.";
+    WireOnlyHere: "{a}. Only you see it. For the others, your letter is copper.",
+        "{a}. تراه أنت وحدك، وحرفك عند الآخرين نحاسي.";
     WireCopper: "Copper", "نحاس";
     WireSilver: "Silver", "فضة";
     WireBrass: "Brass", "نحاس أصفر";
     WireCobalt: "Cobalt", "كوبالت";
     WireJade: "Jade", "يشم";
     WireRose: "Rose", "ورد";
+    WireTurquoise: "Turquoise", "فيروز";
+    WireSky: "Sky", "سماء";
+    WireOlive: "Olive", "زيتون";
+    WireClay: "Clay", "فخار";
     Motion: "Movement", "الحركة";
     MotionHint: "When off, everything changes instantly", "عند الإيقاف يتغير كل شيء فورًا";
     Opening: "Opening animation", "حركة الافتتاح";
@@ -1187,6 +1249,9 @@ phrases! {
     GraphicsBackendHint: "Try another one if the window flickers or stays black",
         "جرّب غيرها إذا ومضت النافذة أو بقيت سوداء";
     Automatic: "Automatic", "تلقائي";
+    FilmsOnCard: "Play videos with the graphics card", "تشغيل الفيديو ببطاقة الرسومات";
+    FilmsOnCardHint: "Saves power, most of all with 4K. Turn it off if videos look wrong",
+        "يوفر الطاقة، خصوصًا مع دقة 4K. أوقفه إن ظهرت المقاطع بشكل خاطئ";
     Vsync: "Vertical sync", "المزامنة الرأسية";
     VsyncHint: "Avoids tearing. Turning it off reduces the delay a little.",
         "تمنع تمزق الصورة، وإيقافها يقلل التأخير قليلًا.";
@@ -1226,6 +1291,9 @@ phrases! {
         "هذه كل المساحة التي تشغلها محادثاتك على هذا الجهاز. لا يوجد خادم، فلكل من في المحادثة نسخة منها.";
     KeepMessagesHint: "Older ones are deleted bit by bit. Pinned messages stay, and so does the information about who is in a group.",
         "تُحذف الأقدم شيئًا فشيئًا، وتبقى الرسائل المثبتة ومعلومات أعضاء المجموعات.";
+    KeepLast: "Always keep the last messages of a chat", "إبقاء آخر رسائل كل محادثة دائمًا";
+    KeepLastHint: "The newest {a} stay, however old they are. Groups can decide otherwise.",
+        "تبقى أحدث {a} رسالة مهما كان عمرها. وللمجموعات أن تقرر غير ذلك.";
     AsAgreedShort: "As agreed", "حسب الاتفاق";
     AsAgreedHint: "Every group decides this together. Until it does, messages are kept for a year.",
         "تقرر كل مجموعة ذلك معًا، وإلى أن تفعل تُحفظ الرسائل سنة.";
@@ -1546,7 +1614,8 @@ phrases! {
         "تختلف ساعتك عن ساعة {a} بفارق {b}، وليس واضحًا أيهما الصحيحة.";
 
     /// Start
-    AlreadyRunning: "LANlah is already running", "برنامج LANlah يعمل بالفعل";
+    AlreadyRunning: "LANlah is running, but it doesn't respond. End it with the task manager of your system, then open it again.",
+        "برنامج LANlah يعمل لكنه لا يستجيب. أنهِه من مدير المهام في نظامك، ثم افتحه من جديد.";
     CannotStart: "LANlah couldn't start", "تعذر تشغيل LANlah";
 
     /// Dates

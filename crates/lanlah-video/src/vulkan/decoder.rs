@@ -214,7 +214,7 @@ mod tests {
             most: 8_000_000,
             content: Content::Lively,
             by: EncodedBy::Adapter,
-            has_spares: false,
+            has_spares: true,
             patience: Duration::ZERO,
         }
     }

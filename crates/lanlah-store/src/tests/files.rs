@@ -2,7 +2,7 @@
 
 use lanlah_wire::file::AttachmentId;
 use lanlah_wire::id::BlobHash;
-use lanlah_wire::op::{Attachment, Media, Rule};
+use lanlah_wire::op::{Attachment, Media, Playbill, Rule};
 
 use super::*;
 
@@ -13,6 +13,7 @@ fn file(name: &str) -> Attachment {
         size: 1000,
         media: Media::File,
         is_once: false,
+        film: None,
     }
 }
 
@@ -80,6 +81,15 @@ fn a_file_stays_as_long_as_a_message_needs_it() {
     assert_eq!(bob.excess(1999), [rules.hash]);
     assert_eq!(bob.excess(0), [rules.hash, map.hash]);
 
+    // Whatever has made room is remembered until it is here again.
+    bob.store.release(map.hash).unwrap();
+    bob.store.note_dropped(map.hash).unwrap();
+    bob.store.forget_dropped().unwrap();
+    assert!(bob.store.was_dropped(map.hash).unwrap());
+    assert!(!bob.store.was_dropped(rules.hash).unwrap());
+    bob.store.hold(&kept(map.hash, 30)).unwrap();
+    assert!(!bob.store.was_dropped(map.hash).unwrap());
+
     // Both messages say what came with them.
     let preview = bob.store.conversation(chat).unwrap().unwrap().preview;
     assert_eq!(preview.unwrap().files, ["rules.txt"]);
@@ -105,6 +115,10 @@ fn a_file_stays_as_long_as_a_message_needs_it() {
     assert_eq!(orphans.len(), 1);
     assert_eq!(orphans[0].hash, map.hash);
     assert_eq!(bob.store.attached(of(&first, 0)).unwrap(), None);
+    // Without a message, nobody asks about it.
+    bob.store.note_dropped(map.hash).unwrap();
+    bob.store.forget_dropped().unwrap();
+    assert!(!bob.store.was_dropped(map.hash).unwrap());
     alice.write(chat, delete(again.id()));
     bob.pull(&alice, chat);
     assert_eq!(bob.store.orphans().unwrap().len(), 2);
@@ -352,4 +366,66 @@ fn what_an_older_version_could_not_read_appears_after_the_update() {
     assert_eq!(store.search("photos", None, 10).unwrap().len(), 1);
     assert_eq!(store.timeline(chat, None, 10).unwrap().len(), 2);
     assert!(store.audit(chat).unwrap().is_whole());
+}
+
+#[test]
+fn the_trailer_of_a_film_belongs_to_the_message_as_well() {
+    let (mut alice, mut bob) = (Person::new(), Person::new());
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("history.db");
+    bob.store = Store::open(&path, bob.id()).unwrap();
+    let chat = alice.store.open_direct(bob.id()).unwrap();
+    let trailer = BlobHash::of(b"trailer");
+    let film = Attachment {
+        film: Some(Playbill {
+            length: 60_000,
+            width: 1920,
+            height: 1080,
+            trailer: Some((trailer, 70_000)),
+            ..Playbill::default()
+        }),
+        ..file("holiday.mp4")
+    };
+    let sent = alice.write(chat, with_files("", vec![file("map.png"), film.clone()]));
+    bob.pull(&alice, chat);
+    let of = AttachmentId {
+        message: sent.id(),
+        position: 1,
+    };
+    let look = |bob: &Person| {
+        let found = bob.store.attached(of).unwrap().unwrap();
+        assert_eq!(found.file, film);
+        let found = bob.store.attached(of.trailer()).unwrap();
+        found.map(|found| (found.file.hash, found.file.size))
+    };
+    assert_eq!(look(&bob), Some((trailer, 70_000)));
+    assert_eq!(bob.store.attachments_of(trailer).unwrap(), [of.trailer()]);
+    // Nobody is told that there are three files.
+    let preview = bob.store.conversation(chat).unwrap().unwrap().preview;
+    assert_eq!(preview.unwrap().files, ["map.png", "holiday.mp4"]);
+
+    // An older version did not know that there is one.
+    let older = "DELETE FROM attachment WHERE position > 127;
+         ALTER TABLE upkeep DROP COLUMN has_trailers;";
+    bob.store.db.execute_batch(older).unwrap();
+    assert_eq!(bob.store.attached(of.trailer()).unwrap(), None);
+    bob.store = Store::in_memory(bob.id()).unwrap();
+    bob.store = Store::open(&path, bob.id()).unwrap();
+    assert_eq!(look(&bob), Some((trailer, 70_000)));
+
+    // What was only watched is neither kept nor saved.
+    let watched = Holding {
+        place: Whereabouts::Watched,
+        bookmark: Some(vec![1]),
+        is_paused: true,
+        ..kept(film.hash, 7)
+    };
+    bob.store.hold(&watched).unwrap();
+    bob.store.hold(&kept(trailer, 8)).unwrap();
+    assert_eq!(bob.store.watched().unwrap(), [watched]);
+    assert_eq!(bob.excess(0), [trailer]);
+    assert_eq!(bob.store.sought(None, 9).unwrap(), []);
+    alice.write(chat, Body::Deleted { target: sent.id() });
+    bob.pull(&alice, chat);
+    assert_eq!(bob.store.orphans().unwrap().len(), 2);
 }

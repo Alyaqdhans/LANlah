@@ -12,6 +12,8 @@
 //! move X Y          move the pointer
 //! click X Y         press the left button (also: double, menu for the right one)
 //! drag X Y X Y      press, move and release
+//! take X Y          press, and keep hold of whatever is there
+//! release X Y       move there and let go
 //! wheel X Y LINES   scroll
 //! type TEXT         type text
 //! key NAME          press a key, for instance Enter or ctrl+shift+z
@@ -70,6 +72,7 @@ use lanlah_engine::{Hardware, Record, Second, Viewer, babble};
 use crate::app::{self, Message};
 use crate::render::{self, Renderer};
 use crate::ui::i18n::{Lang, Phrase};
+use crate::ui::opening;
 use crate::ui::steer::Sight;
 use crate::ui::switchboard::LIST;
 use crate::ui::{Element, motion};
@@ -594,6 +597,8 @@ fn by_mouse(name: &str, rest: &str) -> Option<Vec<Step>> {
             let way: Vec<Step> = way.collect();
             [vec![Step::Move(from), down(left)], way, vec![up(left)]].concat()
         }
+        "take" => vec![Step::Move(point(0)?), down(left)],
+        "release" => vec![Step::Move(point(0)?), up(left)],
         "wheel" => {
             let (x, y) = (0.0, *numbers.get(2)?);
             let delta = mouse::ScrollDelta::Lines { x, y };
@@ -940,8 +945,11 @@ impl Widget<Message, Theme, Renderer> for Puppet<'_> {
         };
         let mut messages = Vec::new();
         let mut inner = Shell::new(&mut messages);
-        forward(&input, state.cursor(cursor), &mut inner);
-        hear(input, self.window, &mut inner);
+        // Whatever comes from outside passes the easel first, and can end the opening there.
+        if !(self.is_main && opening::heed(&input, &mut inner)) {
+            forward(&input, state.cursor(cursor), &mut inner);
+            hear(input, self.window, &mut inner);
+        }
         shell.merge(inner, |message| message);
         shell.request_redraw();
     }

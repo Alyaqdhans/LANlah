@@ -5,7 +5,7 @@
 //! and everything about it unrolls below it. Groups and people have a part of
 //! the list each, so that nobody writes to a group what is meant for one person.
 
-use iced::widget::{Column, container};
+use iced::widget::{Column, Space, container};
 use iced::{Center, Fill};
 use jiff::ZonedDateTime;
 use lanlah_engine::wire::id::{ConversationId, PeerId};
@@ -13,8 +13,8 @@ use lanlah_engine::{Content, Entry, Interest, Kind, Person, fold};
 
 use super::conversation::with_keys;
 use super::{
-    COLUMN, HEAD, availability_phrase, bridge, conversation_letter, details, field, is_narrow,
-    nothing, settings, standing, voice,
+    COLUMN, HEAD, SWITCH, availability_phrase, bridge, conversation_letter, details, field,
+    is_narrow, nothing, settings, standing, unfolds, voice,
 };
 use crate::app::chat::{self, Chat, gist};
 use crate::app::preferences::{Action, Page};
@@ -23,9 +23,11 @@ use crate::ui::controls::{Side, icon_button, tip};
 use crate::ui::field::Frame;
 use crate::ui::floating::Place;
 use crate::ui::fold::Fold;
+use crate::ui::grow::{Growth, Rank};
 use crate::ui::i18n::{self, Counted, Phrase};
 use crate::ui::line::Line;
 use crate::ui::list::{self, Key, List};
+use crate::ui::note::Note;
 use crate::ui::opening::{Emerge, Way};
 use crate::ui::switchboard::{Contact, Socket};
 use crate::ui::theme::{DISPLAY, LOUD, MEDIUM, NAME, size};
@@ -38,6 +40,8 @@ type Row<'a> = (Key, Element<'a, Message>);
 const TOP: f32 = 74.0;
 /// Height of the name of a part of the list.
 const PART: f32 = 36.0;
+/// Height of the name of the user, with everything that is next to it.
+const CARD: f32 = 52.0;
 /// The row with everything about the open conversation.
 const DETAILS: Key = Key::MAX - 7;
 /// The headings above people without a conversation, above groups, and above everybody else.
@@ -160,14 +164,24 @@ fn own_card(app: &App) -> Element<'_, Message> {
         .selected(matches!(app.menu, Some((Menu::Availability, _))))
         .on_press_at(|area| Message::OpenMenu(Menu::Availability, Place::Beside(area)));
     let open = Message::Preferences(Action::Open(Page::Profile));
-    let settings = icon_button(ui, icons::SETTINGS, 40.0).on_press(open);
-    ui.row([
-        card.into(),
-        tip(ui, settings, ui.say(Phrase::Settings), Side::Top),
-    ])
-    .spacing(2.0)
-    .padding(ui.pad(6.0, 14.0, 14.0, 0.0))
-    .into()
+    let settings = Tile::new(icons::SETTINGS.inherit(19.0), Look::ghost(&ui.colors))
+        .width(SWITCH)
+        .height(SWITCH)
+        .centered()
+        .on_press(open);
+    let settings = tip(ui, settings, ui.say(Phrase::Settings), Side::Top);
+    // When a call begins, they go up into its row, and they come down again when it is over.
+    let ears = app.voice.place().is_none().then(|| {
+        let ears = ui.row(voice::ears(app).into_iter().flatten());
+        let ears = ears.spacing(voice::NEXT);
+        Note::hanging(container(ears).center_y(CARD)).into()
+    });
+    // Their place is there all the time.
+    let ears = ears.unwrap_or_else(|| Space::new().into());
+    let all = ui.row([card.into(), ears, settings]);
+    all.spacing(voice::NEXT)
+        .padding(ui.pad(6.0, 14.0, 14.0, 0.0))
+        .into()
 }
 
 fn everything(app: &App) -> Vec<Row<'_>> {
@@ -299,6 +313,7 @@ pub(super) fn head<'a>(app: &'a App, chat: &Chat, leads_back: bool) -> Element<'
         _ => size::LOUD,
     };
     let name = Line::new(name).size(text_size).font(LOUD).fill(ui.start());
+    let growth = Growth::default();
     let status = match &info.kind {
         Kind::Direct(peer) => super::availability_text(ui, app.people.get(peer)),
         Kind::Group { .. } => {
@@ -312,19 +327,15 @@ pub(super) fn head<'a>(app: &'a App, chat: &Chat, leads_back: bool) -> Element<'
         }
     };
     let status = Line::new(status).size(size::SMALL).color(colors.muted);
-    let unroll = if app.shows_details {
-        icons::CHEVRON_UP
-    } else {
-        icons::CHEVRON_DOWN
-    };
+    let unroll = unfolds(app.shows_details);
     let status = ui
         .row([status.into(), unroll.view(15.0, colors.muted).into()])
         .spacing(4.0);
     let who = ui
         .row([
-            conversation_letter(app, info, 42.0).width(COLUMN).into(),
+            growth.letter(conversation_letter(app, info, 42.0).width(COLUMN)),
             Column::new()
-                .push(name)
+                .push(growth.name(ui, name))
                 .push(status)
                 .align_x(ui.start())
                 .into(),
@@ -347,7 +358,7 @@ pub(super) fn head<'a>(app: &'a App, chat: &Chat, leads_back: bool) -> Element<'
         .row([row.into()].into_iter().chain(way).chain(talk))
         .padding(ui.pad(0.0, 14.0, 0.0, 0.0));
     if !leads_back {
-        return row.into();
+        return growth.row(Rank::Open, row);
     }
     let icon = if ui.rtl() {
         icons::ARROW_RIGHT
@@ -378,7 +389,9 @@ fn conversation<'a>(app: &'a App, chat: &Chat) -> Element<'a, Message> {
     } else {
         summary(app, chat)
     };
+    let growth = Growth::default();
     let mut parts = Parts {
+        growth: growth.clone(),
         letter: conversation_letter(app, info, letter_size(is_loud)),
         name: app.conversation_name(info),
         text,
@@ -403,9 +416,10 @@ fn conversation<'a>(app: &'a App, chat: &Chat) -> Element<'a, Message> {
         }
         quiet(app, parts)
     };
-    tile.on_press(Message::Open(id))
-        .on_menu(move |at| Message::OpenMenu(Menu::Conversation(id), Place::At(at)))
-        .into()
+    let tile = tile
+        .on_press(Message::Open(id))
+        .on_menu(move |at| Message::OpenMenu(Menu::Conversation(id), Place::At(at)));
+    growth.row(if is_loud { Rank::Loud } else { Rank::Quiet }, tile)
 }
 
 const fn letter_size(is_loud: bool) -> f32 {
@@ -414,6 +428,8 @@ const fn letter_size(is_loud: bool) -> f32 {
 
 /// What a row consists of.
 struct Parts<'a> {
+    /// What becomes of it when somebody opens it.
+    growth: Growth,
     letter: crate::ui::letter::Letter,
     name: String,
     text: String,
@@ -450,8 +466,9 @@ fn loud<'a>(app: &'a App, parts: Parts<'a>, count: u32) -> Tile<'a, Message> {
         count.to_string()
     };
     let count = Line::new(count).size(29.0).font(DISPLAY).color(colors.line);
+    let name = parts.growth.name(ui, name);
     let row = [
-        parts.letter.width(COLUMN).into(),
+        parts.growth.letter(parts.letter.width(COLUMN)),
         Column::new().push(name).push(text).into(),
     ];
     let row = ui.row(row.into_iter().chain(parts.end).chain([count.into()]));
@@ -474,8 +491,11 @@ fn quiet<'a>(app: &'a App, parts: Parts<'a>) -> Tile<'a, Message> {
             colors.muted
         })
         .fill(ui.start());
-    let texts = ui.row([name.into(), text.into()]).spacing(12.0);
-    let row = [parts.letter.width(COLUMN).into(), texts.into()];
+    let name = parts.growth.name(ui, name);
+    let text = parts.growth.beside(ui, text);
+    let texts = ui.row([name, text]).spacing(12.0);
+    let letter = parts.growth.letter(parts.letter.width(COLUMN));
+    let row = [letter, texts.into()];
     let row = ui.row(row.into_iter().chain(parts.end)).spacing(14.0);
     Tile::new(row, Look::row(colors))
         .height(48.0)
@@ -517,6 +537,7 @@ fn nearby<'a>(app: &'a App, person: &Person) -> Element<'a, Message> {
     let is_favorite = person.preferences.favorite;
     let star = is_favorite.then(|| icons::STAR_FILLED.view(15.0, ui.colors.alert).into());
     let parts = Parts {
+        growth: Growth::default(),
         letter: standing(app, person.id, letter_size(false)),
         name: person.name(),
         text: ui

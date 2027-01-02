@@ -1,0 +1,9 @@
+# Where the folders next to this file come from. `scripts/vendor.py` compares them with that.
+
+[src]
+archive = "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz"
+folder = "ffmpeg-9.1"
+
+[vulkan]
+archive = "https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/v1.4.335.tar.gz"
+folder = "Vulkan-Headers-1.4.335/include"

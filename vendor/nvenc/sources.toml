@@ -1,0 +1,6 @@
+# Where the header comes from. `scripts/vendor.py` compares it with that.
+
+[include]
+version = "12.1.14.0"
+archive = "https://github.com/FFmpeg/nv-codec-headers/archive/refs/tags/n12.1.14.0.tar.gz"
+folder = "nv-codec-headers-n12.1.14.0/include/ffnvcodec"

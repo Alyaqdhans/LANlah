@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use iced::advanced::layout::{Layout, Limits, Node};
 use iced::advanced::widget::{Tree, Widget, tree};
-use iced::advanced::{Clipboard, Shell, mouse, renderer};
+use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
 use iced::time::Instant;
 use iced::{Event, Length, Rectangle, Size, Theme, window};
 
@@ -135,7 +135,10 @@ impl<Message> Widget<Message, Theme, Renderer> for Ghosts {
     ) {
         GHOSTS.with_borrow(|ghosts| {
             for ghost in ghosts {
-                (ghost.paint)(renderer, viewport, ghost.share.value());
+                // Or the words of one would shine through the next.
+                renderer.with_layer(*viewport, |renderer| {
+                    (ghost.paint)(renderer, viewport, ghost.share.value());
+                });
             }
         });
     }

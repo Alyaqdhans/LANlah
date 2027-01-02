@@ -8,23 +8,20 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
-use windows::Win32::Graphics::Direct3D::{D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST, ID3DBlob};
+use windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11_BIND_RENDER_TARGET, D3D11_QUERY_DESC, D3D11_QUERY_OCCLUSION, D3D11_VIEWPORT,
-    ID3D11PixelShader, ID3D11Query, ID3D11RenderTargetView, ID3D11ShaderResourceView,
-    ID3D11Texture2D, ID3D11VertexShader,
+    D3D11_ASYNC_GETDATA_DONOTFLUSH, D3D11_BIND_RENDER_TARGET, D3D11_QUERY_DESC,
+    D3D11_QUERY_OCCLUSION, D3D11_VIEWPORT, ID3D11PixelShader, ID3D11Query, ID3D11RenderTargetView,
+    ID3D11ShaderResourceView, ID3D11Texture2D, ID3D11VertexShader,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R8_UNORM;
-use windows::core::{PCSTR, s};
 
 use super::gpu::Gpu;
+use super::shader::{compile, missing};
 use crate::codec::VideoError;
 use crate::picture::Size;
 
 const SOURCE: &str = include_str!("judge.hlsl");
-/// How long the graphics adapter may think. After that, something has changed.
-const PATIENCE: Duration = Duration::from_millis(20);
 /// Stands for an answer that is not there yet.
 const PENDING: u64 = u64::MAX;
 
@@ -39,35 +36,6 @@ pub(super) struct Judge {
     paper: ID3D11RenderTargetView,
 }
 
-/// Turns the function with this name into something for the graphics adapter.
-fn compile(name: PCSTR, kind: PCSTR) -> Result<Vec<u8>, VideoError> {
-    let mut code: Option<ID3DBlob> = None;
-    // SAFETY: All pointers lead to values that outlive the calls, and what comes
-    // back says how long it is.
-    unsafe {
-        D3DCompile(
-            SOURCE.as_ptr().cast(),
-            SOURCE.len(),
-            s!("judge.hlsl"),
-            None,
-            None,
-            name,
-            kind,
-            0,
-            0,
-            &raw mut code,
-            None,
-        )?;
-        let code = code.ok_or_else(missing)?;
-        let start = code.GetBufferPointer().cast::<u8>();
-        Ok(std::slice::from_raw_parts(start, code.GetBufferSize()).to_vec())
-    }
-}
-
-fn missing() -> VideoError {
-    VideoError::Broken("the graphics adapter has given nothing".to_owned())
-}
-
 impl Judge {
     pub(super) fn new(gpu: &Arc<Gpu>, size: Size) -> Result<Self, VideoError> {
         let (mut cover, mut compare, mut query, mut paper) = (None, None, None, None);
@@ -80,9 +48,9 @@ impl Judge {
         let device = &gpu.device;
         // SAFETY: All pointers lead to variables that outlive the calls.
         unsafe {
-            let code = compile(s!("cover"), s!("vs_4_0"))?;
+            let code = compile((SOURCE, c"cover"), c"vs_4_0")?;
             device.CreateVertexShader(&code, None, Some(&raw mut cover))?;
-            let code = compile(s!("compare"), s!("ps_4_0"))?;
+            let code = compile((SOURCE, c"compare"), c"ps_4_0")?;
             device.CreatePixelShader(&code, None, Some(&raw mut compare))?;
             device.CreateQuery(&raw const count, Some(&raw mut query))?;
             device.CreateRenderTargetView(&texture, None, Some(&raw mut paper))?;
@@ -112,12 +80,9 @@ impl Judge {
         view.ok_or_else(missing)
     }
 
-    /// Counts the pixels that differ.
-    pub(super) fn count(
-        &self,
-        before: &ID3D11ShaderResourceView,
-        now: &ID3D11ShaderResourceView,
-    ) -> Result<u64, VideoError> {
+    /// Compares two pictures. The [answer](Self::answer) comes later.
+    pub(super) fn ask(&self, before: &ID3D11ShaderResourceView, now: &ID3D11ShaderResourceView) {
+        let _alone = self.gpu.alone();
         let context = &self.gpu.context;
         let everything = D3D11_VIEWPORT {
             Width: self.size.width as f32,
@@ -125,9 +90,7 @@ impl Judge {
             MaxDepth: 1.0,
             ..D3D11_VIEWPORT::default()
         };
-        let mut count = PENDING;
-        // SAFETY: Everything belongs to the same device. The answer is as long as
-        // this kind of question asks for.
+        // SAFETY: Everything belongs to the same device.
         unsafe {
             context.ClearState();
             context.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -140,15 +103,29 @@ impl Judge {
             context.Draw(3, 0);
             context.End(&self.query);
             context.ClearState();
-            let start = Instant::now();
-            while count == PENDING && start.elapsed() < PATIENCE {
-                let answer = Some((&raw mut count).cast());
-                context.GetData(&self.query, answer, size_of::<u64>() as u32, 0)?;
-                if count == PENDING {
-                    thread::sleep(Duration::from_micros(200));
-                }
-            }
         }
-        Ok(count)
+    }
+
+    /// How many pixels differ in the last two pictures that somebody has asked about, if that is
+    /// known after this time. Without any, the adapter does not hear that somebody waits.
+    pub(super) fn answer(&self, patience: Duration) -> Result<Option<u64>, VideoError> {
+        let flags = if patience.is_zero() {
+            D3D11_ASYNC_GETDATA_DONOTFLUSH.0 as u32
+        } else {
+            0
+        };
+        let (start, mut count) = (Instant::now(), PENDING);
+        loop {
+            // SAFETY: The answer is as long as this kind of question asks for.
+            unsafe {
+                let answer = Some((&raw mut count).cast());
+                let context = &self.gpu.context;
+                context.GetData(&self.query, answer, size_of::<u64>() as u32, flags)?;
+            }
+            if count != PENDING || start.elapsed() >= patience {
+                return Ok((count != PENDING).then_some(count));
+            }
+            thread::sleep(Duration::from_micros(200));
+        }
     }
 }

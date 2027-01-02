@@ -7,7 +7,7 @@ use rusqlite::{Connection, params};
 use crate::groups::{GOVERNING, Groups};
 use crate::log::{self, kind};
 use crate::{
-    Inserted, Keep, Result, SCHEMA_VERSION, Scope, StoreError, apply, files, insert, keep,
+    Inserted, Keep, Result, SCHEMA_VERSION, Scope, StoreError, Wishes, apply, files, insert, keep,
 };
 
 /// A private conversation: its identifier, the other person, and since when it exists.
@@ -17,7 +17,7 @@ type Direct = ([u8; 16], [u8; 32], i64);
 type Own = ([u8; 16], i64, bool, bool, i64);
 
 /// What versions after 0.5.0 also want to know: tables and columns.
-const NEW: [(&str, &str, &str); 8] = [
+const NEW: [(&str, &str, &str); 10] = [
     // 0.6.0
     ("op", "arrived", "INTEGER"),
     ("op", "via", "INTEGER"),
@@ -29,7 +29,12 @@ const NEW: [(&str, &str, &str); 8] = [
     ("content", "is_settled", "INTEGER NOT NULL DEFAULT 0"),
     // 1.0.0
     ("peer", "nameplate", "BLOB"),
+    // 1.1.0
+    ("upkeep", TRAILERS, "INTEGER NOT NULL DEFAULT 1"),
+    ("peer", "tint", "INTEGER"),
 ];
+/// Whether the trailers of films are known.
+const TRAILERS: &str = "has_trailers";
 
 /// Adds what later versions also want to know. Earlier ones do not look at it, so they can
 /// still use the database.
@@ -43,6 +48,9 @@ pub(crate) fn add_columns(db: &mut Connection) -> Result<()> {
         if !is_there {
             tx.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {kind}"))?;
             is_older = true;
+            if column == TRAILERS {
+                find_trailers(&tx)?;
+            }
         }
     }
     if is_older {
@@ -59,6 +67,11 @@ pub(crate) fn add_columns(db: &mut Connection) -> Result<()> {
             apply::UNREAD
         ))?;
     }
+    // 1.1.0. Files that were here and had to make room for others, so that messages can say so.
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS dropped (hash BLOB NOT NULL PRIMARY KEY)
+         STRICT, WITHOUT ROWID;",
+    )?;
     tx.commit()?;
     Ok(())
 }
@@ -70,7 +83,10 @@ fn scope(me: PeerId, groups: &Groups) -> Scope<'_> {
         groups,
         is_own: false,
         // Nothing is too old here. What is gets forgotten later, as always.
-        usual: Some(Keep::Forever),
+        wishes: Wishes {
+            keep: Some(Keep::Forever),
+            ..Wishes::default()
+        },
         now: Timestamp::now(),
         is_sure: false,
         via: None,
@@ -121,6 +137,24 @@ pub(crate) fn forget_monologue(db: &mut Connection, me: PeerId) -> Result<()> {
     }
     tx.execute("DELETE FROM conversation WHERE n = ?1", [row])?;
     tx.commit()?;
+    Ok(())
+}
+
+/// Versions before 1.1.0 took films for files, and did not know that something else comes with them.
+fn find_trailers(db: &Connection) -> Result<()> {
+    let mut messages = db.prepare(
+        "SELECT op.n, tail FROM op JOIN attachment ON attachment.message = op.n
+         WHERE kind = 1 AND position = 0",
+    )?;
+    let mut rows = messages.query([])?;
+    while let Some(row) = rows.next()? {
+        let tail: Vec<u8> = row.get(1)?;
+        if let Some(Body::Posted(message)) = Body::read(&tail)
+            && message.attachments.iter().any(|file| file.film.is_some())
+        {
+            files::attach(db, row.get(0)?, &message)?;
+        }
+    }
     Ok(())
 }
 

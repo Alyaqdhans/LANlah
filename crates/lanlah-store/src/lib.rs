@@ -51,13 +51,13 @@ pub use crate::copy::{Brought, duplicate};
 pub use crate::dates::ClockNote;
 pub use crate::files::{Attached, Holding, Picked, Sought, Standing, Whereabouts};
 pub use crate::groups::{Decree, Effect};
-pub use crate::keep::{Keep, Pruned, Usage};
+pub use crate::keep::{Keep, LAST, Pruned, Usage, Wishes};
 pub use crate::log::{Chain, Doubt, Flaw, Knot};
 pub use crate::origin::{Arrival, Origin, Tie, Tied};
 pub use crate::search::fold;
 pub use crate::view::{
-    Access, Content, Conversation, Dealt, Entry, Interest, Kind, Move, Original, Preview, Quote,
-    Reaction, Version,
+    Access, Content, Conversation, Dealt, Entry, Forgotten, Interest, Kind, Move, Original,
+    Preview, Quote, Reaction, Version,
 };
 pub use crate::votes::{Matter, Outcome, Proposal, Rules, Vote};
 
@@ -181,6 +181,8 @@ pub struct PeerPreferences {
     pub show_muted: bool,
     /// How soon what they show is seen, if it is not up to them.
     pub show_style: Option<Style>,
+    /// Do not list them until they can be seen again.
+    pub removed: bool,
 }
 
 impl PeerPreferences {
@@ -216,6 +218,7 @@ impl Default for PeerPreferences {
             show_volume: 1.0,
             show_muted: false,
             show_style: None,
+            removed: false,
         }
     }
 }
@@ -235,6 +238,8 @@ pub struct PeerRecord {
     pub address: Option<SocketAddr>,
     /// Their name as they have signed it, if it has come this far.
     pub nameplate: Option<Nameplate>,
+    /// The number of the colour that their line has, if they have ever said so.
+    pub tint: Option<u8>,
 }
 
 /// The local database.
@@ -242,8 +247,8 @@ pub struct PeerRecord {
 pub struct Store {
     db: Connection,
     me: PeerId,
-    /// How long the user wants to keep messages, if they have decided on that.
-    usual: Option<Keep>,
+    /// What the user wants for all conversations.
+    wishes: Wishes,
     clock: Clock,
     /// What holds in every group.
     groups: Groups,
@@ -262,8 +267,8 @@ struct Scope<'a> {
     groups: &'a Groups,
     /// Whether the user is just writing them. Then they have to count.
     is_own: bool,
-    /// How long the user wants to keep messages, if they have decided on that.
-    usual: Option<Keep>,
+    /// What the user wants for all conversations.
+    wishes: Wishes,
     now: Timestamp,
     /// Whether that is known to be right.
     is_sure: bool,
@@ -272,12 +277,12 @@ struct Scope<'a> {
 }
 
 impl<'a> Scope<'a> {
-    fn new(me: PeerId, groups: &'a Groups, usual: Option<Keep>, clock: &Clock) -> Self {
+    fn new(me: PeerId, groups: &'a Groups, wishes: Wishes, clock: &Clock) -> Self {
         Self {
             me,
             groups,
             is_own: false,
-            usual,
+            wishes,
             now: clock.now(),
             is_sure: clock.is_sure(),
             via: None,
@@ -339,7 +344,7 @@ impl Store {
         Ok(Self {
             db,
             me,
-            usual: None,
+            wishes: Wishes::default(),
             clock: Clock::default(),
             groups: Groups::default(),
             tidying: Tidying::default(),
@@ -368,7 +373,7 @@ impl Store {
 
     #[cfg(test)]
     fn scope(&self) -> Scope<'_> {
-        Scope::new(self.me, &self.groups, self.usual, &self.clock)
+        Scope::new(self.me, &self.groups, self.wishes, &self.clock)
     }
 
     /// Writes a new operation by this user.
@@ -421,7 +426,7 @@ impl Store {
     ) -> Result<(Op, Change)> {
         let scope = Scope {
             is_own,
-            ..Scope::new(self.me, &self.groups, self.usual, &self.clock)
+            ..Scope::new(self.me, &self.groups, self.wishes, &self.clock)
         };
         let tx = self.db.transaction()?;
         let known: Option<(i64, i64)> = tx
@@ -584,7 +589,7 @@ impl Store {
     ///
     /// Fails when the database cannot be written.
     pub fn insert_all(&mut self, ops: &[Handed]) -> Result<Vec<Inserted>> {
-        let scope = Scope::new(self.me, &self.groups, self.usual, &self.clock);
+        let scope = Scope::new(self.me, &self.groups, self.wishes, &self.clock);
         let tx = self.db.transaction()?;
         let mut outcomes = Vec::with_capacity(ops.len());
         for Handed { op, claim, via } in ops {
@@ -702,7 +707,7 @@ impl Store {
             .db
             // Others are only mentioned somewhere.
             .prepare_cached(
-                "SELECT id, profile, preferences, last_seen, address, nameplate FROM peer
+                "SELECT id, profile, preferences, last_seen, address, nameplate, tint FROM peer
                  WHERE last_seen > 0 OR preferences <> '{}' OR nameplate IS NOT NULL",
             )?;
         let peers = statement
@@ -718,13 +723,14 @@ impl Store {
                     last_seen: Timestamp::from_raw(row.get::<_, i64>(3)? as u64),
                     address: address.and_then(|text| text.parse().ok()),
                     nameplate: nameplate.and_then(|bytes| postcard::from_bytes(&bytes).ok()),
+                    tint: row.get(6)?,
                 })
             })?
             .collect::<Result<_, _>>()?;
         Ok(peers)
     }
 
-    /// Remembers what a person looks like and where they were reached.
+    /// Remembers what a person looks like, where they were reached, and when they were seen last.
     ///
     /// # Errors
     ///
@@ -734,6 +740,7 @@ impl Store {
         id: PeerId,
         profile: &Profile,
         address: Option<SocketAddr>,
+        last_seen: Timestamp,
     ) -> Result<()> {
         let profile =
             serde_json::to_string(profile).map_err(|_unrepresentable| StoreError::Damaged)?;
@@ -747,9 +754,21 @@ impl Store {
             .execute(params![
                 id.as_bytes(),
                 profile,
-                self.clock.now().as_raw() as i64,
+                last_seen.as_raw() as i64,
                 address.map(|a| a.to_string()),
             ])?;
+        Ok(())
+    }
+
+    /// Remembers which colour the line of somebody has.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be written.
+    pub fn save_tint(&mut self, id: PeerId, tint: u8) -> Result<()> {
+        self.db
+            .prepare_cached("UPDATE peer SET tint = ?2 WHERE id = ?1")?
+            .execute(params![id.as_bytes(), tint])?;
         Ok(())
     }
 
@@ -792,6 +811,43 @@ impl Store {
             })?
             .collect::<Result<_, _>>()?;
         Ok(companions)
+    }
+
+    /// Forgets somebody the user has never talked to: how they look, where they were reached and when,
+    /// and every choice about them. Returns false if they have written something that is still here
+    /// or are in a group, because nobody could read that without their name.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be written.
+    pub fn forget_peer(&mut self, id: PeerId) -> Result<bool> {
+        let tx = self.db.transaction()?;
+        let Some(peer) = log::known_peer(&tx, id)? else {
+            return Ok(true);
+        };
+        // A place for messages that nobody has written is of no use without them.
+        tx.execute(
+            "DELETE FROM conversation AS own WHERE peer = ?1
+                 AND NOT EXISTS (SELECT 1 FROM op WHERE op.conversation = own.n)
+                 AND NOT EXISTS (SELECT 1 FROM log WHERE log.conversation = own.n)
+                 AND NOT EXISTS (SELECT 1 FROM gone WHERE gone.conversation = own.n)
+                 AND NOT EXISTS (SELECT 1 FROM expected WHERE expected.conversation = own.n)",
+            [peer],
+        )?;
+        let gone = tx.execute(
+            "DELETE FROM peer WHERE n = ?1
+                 AND NOT EXISTS (SELECT 1 FROM conversation WHERE peer = ?1 OR owner = ?1)
+                 AND NOT EXISTS (SELECT 1 FROM op WHERE author = ?1 OR via = ?1)
+                 AND NOT EXISTS (SELECT 1 FROM log WHERE author = ?1)
+                 AND NOT EXISTS (SELECT 1 FROM gone WHERE author = ?1)
+                 AND NOT EXISTS (SELECT 1 FROM flaw WHERE author = ?1)
+                 AND NOT EXISTS (SELECT 1 FROM member WHERE peer = ?1)
+                 AND NOT EXISTS (SELECT 1 FROM reaction WHERE author = ?1)
+                 AND NOT EXISTS (SELECT 1 FROM standing WHERE peer = ?1)",
+            [peer],
+        )?;
+        tx.commit()?;
+        Ok(gone > 0)
     }
 
     /// Stores local choices about a person.
@@ -847,10 +903,11 @@ fn insert(db: &Connection, scope: &Scope<'_>, op: &Op, claim: Option<&Claim>) ->
             return Ok(Inserted::Conflict);
         }
         // Somebody still had what a third person did not have any more.
-        let keep = keep::keep(db, scope.groups, place.conversation, scope.usual)?;
-        let horizon = keep.horizon(scope.now);
+        let (groups, wishes) = (scope.groups, scope.wishes);
+        let limit = keep::too_old(db, groups, place.conversation, wishes, scope.now)?;
+        let is_over = limit.is_over(op.date(), header.time);
         let hole = log::hole_at(db, place, seq)?;
-        let Some(hole) = hole.filter(|hole| !hole.is_own && op.date() >= horizon) else {
+        let Some(hole) = hole.filter(|hole| !hole.is_own && !is_over) else {
             return Ok(Inserted::Known);
         };
         if !apply::is_admissible(db, scope, op)? {

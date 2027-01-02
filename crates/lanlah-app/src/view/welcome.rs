@@ -4,8 +4,8 @@ use iced::widget::{Column, Space, container};
 use iced::{Bottom, Fill};
 use lanlah_engine::settings::Language;
 
-use super::field;
 use super::settings::toggle;
+use super::{field, keeping};
 use crate::app::preferences::{Action, Change};
 use crate::app::{App, FieldName, Message, moving};
 use crate::ui::Element;
@@ -60,10 +60,8 @@ pub(super) fn view(app: &App) -> Element<'_, Message> {
     let elsewhere = link(ui, ui.say(Phrase::IAmElsewhere), Some(look));
 
     let shown = if is_ready { name.trim() } else { "?" };
-    let mut letter = Letter::person(ui, shown, letter).grounded().hug();
-    if !is_ready {
-        letter = letter.color(colors.faint);
-    }
+    let letter = Letter::person(ui, shown, letter).grounded().hug();
+    let letter = letter.color(if is_ready { colors.line } else { colors.faint });
     let input = field(app, FieldName::Name).map(|input| {
         // It reaches down to the line, so that nobody misses it.
         let frame = Frame {
@@ -92,11 +90,12 @@ pub(super) fn view(app: &App) -> Element<'_, Message> {
     let line = container(line).padding(ui.pad(0.0, side, 0.0, 0.0));
 
     // Asked here, because nobody looks for it later.
-    let starts = app.desktop.starts.map(|starts| {
-        let starts = toggle(ui, Phrase::Autostart, None, starts, Change::Autostart);
-        let starts = container(container(starts).max_width(340.0));
-        starts.width(Fill).align_x(ui.start()).padding([18.0, side])
-    });
+    let starts = app.desktop.starts;
+    let starts =
+        starts.map(|starts| toggle(ui, Phrase::Autostart, None, starts, Change::Autostart));
+    let wishes = Column::new().push(starts).push(keeping::first(app));
+    let wishes = container(container(wishes).max_width(340.0));
+    let wishes = wishes.width(Fill).align_x(ui.start()).padding([18.0, side]);
 
     // Whatever is above it comes out of it, when it is seen for the first time.
     let inset = |part: Element<'static, Message>| rises(container(part).padding([0.0, side]));
@@ -111,7 +110,7 @@ pub(super) fn view(app: &App) -> Element<'_, Message> {
         .push(Space::new().height(Fill))
         .push(rises(on_the_line))
         .push(line)
-        .push(starts)
+        .push(wishes)
         .push(Space::new().height(Fill));
     let everything = everything.width(Fill).height(Fill);
     Farewell::new(everything, colors.line, ui.rtl()).into()

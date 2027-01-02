@@ -5,14 +5,14 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use iced::Fill;
 use iced::widget::{Column, container};
-use iced::{Fill, window};
 use lanlah_engine::settings::Style;
 use lanlah_engine::wire::id::PeerId;
 use lanlah_engine::{Figures, Format, Maker, Makings, Size, Viewer};
 
-use super::INDENT;
 use super::connections::fact;
+use super::{INDENT, with_menu};
 use crate::app::chat::Chat;
 use crate::app::show::{Action, OwnWindow};
 use crate::app::{App, Menu, Message};
@@ -74,32 +74,22 @@ pub(super) fn screens<'a>(
         .wish(app.show.height)
         .density(app.density())
         // Both of them fill the whole window.
-        .covered(app.form.is_some() || app.viewed().is_some());
+        .covered(app.is_behind());
     let screens = container(screens).padding(ui.pad(0.0, EDGE + 8.0, 0.0, INDENT + 4.0));
     Some(screens.width(Fill).into())
 }
 
 /// Lets the user show something, or ends it.
-pub(super) fn switch(app: &App, width: f32) -> Element<'_, Message> {
-    let ui = &app.ui;
-    let is_showing = app.show.shows.own.is_some();
+pub(super) fn switch(app: &App) -> Element<'_, Message> {
+    let colors = &app.ui.colors;
     // Here, what is on is what one has to know.
-    let (color, phrase, action) = if is_showing {
-        (ui.colors.share, Phrase::ShowIsOn, Action::End)
+    let (color, hint, action) = if app.show.shows.own.is_some() {
+        (colors.share, Phrase::ShowIsOn, Action::End)
     } else {
-        (ui.colors.ink, Phrase::ShowIsOff, Action::Choose)
+        (colors.ink, Phrase::ShowIsOff, Action::Choose)
     };
-    let icon = icons::SCREEN_SHARE;
-    let look = Look {
-        text: Some(color),
-        ..Look::ghost(&ui.colors)
-    };
-    let button = Tile::new(icon.inherit(19.0), look)
-        .width(width)
-        .height(38.0)
-        .centered()
-        .on_press(act(action));
-    tip(ui, button, ui.say(phrase), Side::Top)
+    let look = (icons::SCREEN_SHARE, color);
+    with_menu(app, look, hint, act(action), Menu::Sharing)
 }
 
 /// Who shows it, and how well it arrives if somebody wants to know.
@@ -189,6 +179,11 @@ pub(super) fn details(app: &App, peer: PeerId) -> Element<'_, Message> {
             content = content.push(container(line).padding([6.0, 20.0]));
         }
         content = content.extend(facts.into_iter().map(|(name, value)| fact(ui, name, value)));
+    }
+    if peer == app.me && app.show.shows.audience.is_empty() {
+        // There are no pictures that something could be said about.
+        let hint = container(ui.hint(Phrase::NobodyWatchesHint));
+        content = content.push(hint.padding([4.0, 20.0]));
     }
     let content = content.extend(super::passing::view(app, peer));
     let page = List::page(ui, list::key(peer.as_bytes()), content)
@@ -366,9 +361,9 @@ pub(super) fn loudness(app: &App, peer: PeerId) -> Option<f32> {
 fn sound(app: &App, peer: PeerId, size: f32) -> Option<Element<'_, Message>> {
     let is_silent = loudness(app, peer)? == 0.0;
     let (icon, phrase) = if is_silent {
-        (icons::VOLUME_X, Phrase::HearShow)
+        (icons::VOLUME_X, Phrase::SoundIsOff)
     } else {
-        (icons::VOLUME_2, Phrase::SilenceShow)
+        (icons::VOLUME_2, Phrase::SoundIsOn)
     };
     Some(if app.people.get(&peer)?.preferences.show_volume > 0.0 {
         tool(app, size, icon, phrase, Action::Silence(peer, !is_silent))
@@ -390,8 +385,7 @@ pub(super) fn volume<'a>(app: &App, peer: PeerId) -> Option<Slider<'a, Message>>
 const LARGE: f32 = 40.0;
 
 /// The show that fills the screen.
-pub(super) fn filled_screen(app: &App) -> Option<Element<'_, Message>> {
-    let peer = app.show.filled?;
+pub(super) fn filled_screen(app: &App, peer: PeerId) -> Option<Element<'_, Message>> {
     let action = Action::Fill(None);
     let end = tool(app, LARGE, icons::MINIMIZE, Phrase::LeaveFullScreen, action);
     let touch = |touch| act(Action::Touch(touch));
@@ -399,21 +393,25 @@ pub(super) fn filled_screen(app: &App) -> Option<Element<'_, Message>> {
 }
 
 /// A show in a window of its own.
-pub(super) fn own_window(app: &App, id: window::Id) -> Option<Element<'_, Message>> {
+pub(super) fn own_window<'a>(
+    app: &'a App,
+    own: &OwnWindow,
+    peer: PeerId,
+) -> Option<Element<'a, Message>> {
     /// Below this width, there is no room for a slider.
     const NARROW: f32 = 620.0;
 
     let OwnWindow {
-        peer,
+        id,
         is_full,
         width,
         density,
         ..
-    } = *app.show.own_window(id)?;
+    } = *own;
     let (icon, phrase) = if app.settings.show.on_top {
-        (icons::PIN_FILLED, Phrase::NotOnTop)
+        (icons::PIN_FILLED, Phrase::IsOnTop)
     } else {
-        (icons::PIN, Phrase::StayOnTop)
+        (icons::PIN, Phrase::IsNotOnTop)
     };
     let pin = tool(app, LARGE, icon, phrase, Action::StayOnTop);
     let (icon, phrase) = if is_full {
@@ -497,9 +495,8 @@ pub(super) fn invitation(app: &App) -> Option<Element<'_, Message>> {
     Some(block.max_width(INVITATION).into())
 }
 
-/// Puts a sign next to the letter of somebody who shows something. It leads to everything about
-/// that, and at the user's own letter it counts who watches. What nobody watches yet can be watched
-/// with it.
+/// Puts a sign next to the letter of somebody who shows something. It counts who watches, and lists
+/// them when it is pressed. What the user does not watch yet can be watched with it.
 pub(super) fn signed<'a>(
     app: &'a App,
     peer: PeerId,
@@ -509,8 +506,7 @@ pub(super) fn signed<'a>(
     let ui = &app.ui;
     let colors = &ui.colors;
     let is_own = peer == app.me;
-    let audience = app.show.shows.audience.len();
-    let is_counted = is_own && audience > 0;
+    let count = app.watchers(peer).map_or(0, <[PeerId]>::len);
     let look = Look {
         idle: Some(colors.share),
         hovered: Some(mix(colors.share, colors.ink, 0.3)),
@@ -519,26 +515,26 @@ pub(super) fn signed<'a>(
         radius: SIGN / 2.0,
         ..Look::default()
     };
-    let has_details = is_own || app.show.is_watched(peer);
-    let sign: Element<'a, Message> = if is_counted {
-        let count = Line::new(audience.to_string()).size(size::SMALL);
-        count.font(MEDIUM).into()
-    } else if has_details {
-        icons::GAUGE.inherit(13.0).into()
-    } else {
+    let is_seen = is_own || app.show.is_watched(peer);
+    let sign: Element<'a, Message> = if !is_seen {
         icons::PLAY.inherit(12.0).into()
+    } else if count > 0 {
+        let count = Line::new(count.to_string()).size(size::SMALL);
+        count.font(MEDIUM).into()
+    } else {
+        icons::EYE.inherit(13.0).into()
     };
     let sign = Tile::new(sign, look).width(SIGN).height(SIGN).centered();
-    let (sign, hint) = if has_details {
-        let open = move |area| Message::OpenMenu(Menu::Show(peer), Place::Beside(area));
-        (sign.on_press_at(open), Phrase::ShowDetails)
+    let (sign, hint) = if is_seen {
+        let open = move |area| Message::OpenMenu(Menu::Watchers(peer), Place::Beside(area));
+        (sign.on_press_at(open), Phrase::WhoWatches)
     } else {
         (sign.on_press(act(Action::Watch(peer))), Phrase::Watch)
     };
     let sign = tip(ui, sign, ui.say(hint), Side::Top);
     let is_near = is_own || app.voice.is_with(peer);
     Badge::new(letter, sign, shows && is_near, ui.rtl())
-        .stays(is_counted)
+        .stays(is_own && count > 0)
         .into()
 }
 

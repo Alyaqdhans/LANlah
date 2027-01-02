@@ -85,15 +85,15 @@ pub(super) fn tune(api: &ICodecAPI, recipe: Recipe) -> bool {
     set(api, "peak", most, &number(peak(bits)));
     let finest = &CODECAPI_AVEncVideoMinQP;
     set(api, "finest", finest, &number(FINEST));
-    let has_layers = set_layers(api);
+    let has_layers = recipe.has_spares && set_layers(api);
     tune_all(api);
     has_layers
 }
 
 /// Tells an encoder that it hears how coarse every picture has to be, if it knows that. Returns
-/// whether nothing builds on every second one.
-pub(super) fn take_over(api: &ICodecAPI) -> Result<bool, VideoError> {
-    let has_layers = set_layers(api);
+/// whether nothing builds on every second one, if that is wanted.
+pub(super) fn take_over(api: &ICodecAPI, has_spares: bool) -> Result<bool, VideoError> {
+    let has_layers = has_spares && set_layers(api);
     let way = number(eAVEncCommonRateControlMode_Quality.0 as u32);
     let knows = set(api, "quality", &CODECAPI_AVEncCommonRateControlMode, &way)
         && set_step(api, has_layers, Kind::Usual, FINEST).is_ok();
@@ -107,7 +107,7 @@ pub(super) fn take_over(api: &ICodecAPI) -> Result<bool, VideoError> {
 }
 
 /// Lets nothing build on every second picture, so whoever has less room than others can do without
-/// those. That costs next to nothing. Returns whether that is possible.
+/// those. Everybody else would need a tenth fewer bits without that. Returns whether it is possible.
 fn set_layers(api: &ICodecAPI) -> bool {
     let property = &CODECAPI_AVEncVideoTemporalLayerCount;
     set(api, "layers", property, &number(2))

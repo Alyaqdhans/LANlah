@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+use lanlah_engine::settings::Storage;
 use lanlah_engine::wire::card::PluginId;
 use lanlah_engine::wire::file::AttachmentId;
 use lanlah_engine::wire::id::{ConversationId, PeerId};
@@ -57,7 +58,7 @@ pub(crate) enum Dialog {
         topic: Topic,
         rule: Option<Rule>,
         /// What holds now.
-        current: Rule,
+        current: Vec<Rule>,
     },
     /// Show a screen or a window to everybody in the voice.
     Show {
@@ -98,7 +99,7 @@ pub(crate) enum Dialog {
 /// What a group can agree on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Topic {
-    /// For how long messages are kept.
+    /// For how long messages are kept, and whether the last ones stay in any case.
     Keep,
     /// How much room files get.
     Room,
@@ -111,7 +112,7 @@ impl Topic {
     pub(crate) const fn covers(self, rule: Rule) -> bool {
         matches!(
             (self, rule),
-            (Self::Keep, Rule::Keep(_))
+            (Self::Keep, Rule::Keep(_) | Rule::Last(_))
                 | (Self::Room, Rule::Room(_))
                 | (Self::Large, Rule::Large(_))
         )
@@ -125,12 +126,16 @@ pub(crate) enum Question {
     /// The same for whoever is the only one who looks after the group.
     LeaveAlone(ConversationId),
     Clear(ConversationId),
+    /// The same for a group that the user has left. Nothing is left of it then.
+    Discard(ConversationId),
     ClearEverything,
     /// Keep messages of a conversation for a shorter time.
     Forget(ConversationId, Option<Keep>),
     /// The same for all of them.
-    ForgetEverywhere(Option<Keep>),
+    ForgetEverywhere(Storage),
     Block(PeerId),
+    /// Remove somebody from the list, and the conversation with them as well.
+    Remove(PeerId),
     /// Remove somebody from a group, and maybe keep them out for that long.
     RemoveMember(ConversationId, PeerId, Option<Span>),
     /// Remove a role, whoever has it.
@@ -184,6 +189,11 @@ impl Question {
                 Phrase::ClearHistoryHint,
                 Phrase::ClearHistory,
             ),
+            Self::Discard(_) => (
+                Phrase::RemoveGroupTitle,
+                Phrase::RemoveGroupText,
+                Phrase::Remove,
+            ),
             Self::ClearEverything => (
                 Phrase::ClearEverythingTitle,
                 Phrase::ClearEverythingHint,
@@ -193,6 +203,11 @@ impl Question {
                 (Phrase::ForgetTitle, Phrase::ForgetText, Phrase::Delete)
             }
             Self::Block(_) => (Phrase::BlockTitle, Phrase::BlockHint, Phrase::Block),
+            Self::Remove(_) => (
+                Phrase::RemovePersonTitle,
+                Phrase::RemovePersonText,
+                Phrase::Remove,
+            ),
             Self::RemoveMember(..) => (
                 Phrase::RemoveMemberTitle,
                 Phrase::RemoveMemberText,
@@ -369,10 +384,12 @@ impl Question {
     pub(crate) fn command(self, me: PeerId) -> Option<Command> {
         match self {
             Self::Leave(group) | Self::LeaveAlone(group) => Some(Command::RemoveMember(group, me)),
-            Self::Clear(conversation) => Some(Command::Clear(conversation)),
             Self::Forget(conversation, keep) => Some(Command::SetKeep(conversation, keep)),
             Self::RemoveFiles => Some(Command::RemoveFiles),
-            Self::ClearEverything
+            Self::Clear(_)
+            | Self::Discard(_)
+            | Self::Remove(_)
+            | Self::ClearEverything
             | Self::ForgetEverywhere(_)
             | Self::Block(_)
             | Self::RemoveMember(..)

@@ -110,11 +110,15 @@ fn the_latest_rule_holds() {
         keep: Some(Keep::Forever),
         room: None,
         large: Some(200),
+        last: None,
     };
     assert_eq!(alice.store.rules(chat).unwrap(), rules);
     assert_eq!(alice.store.keep(chat).unwrap(), Keep::Forever);
     // The own choice always wins, and the one for a single conversation most of all.
-    alice.store.set_usual(Some(Keep::Days(7)));
+    alice.store.set_wishes(Wishes {
+        keep: Some(Keep::Days(7)),
+        ..STRICT
+    });
     assert_eq!(alice.store.keep(chat).unwrap(), Keep::Days(7));
     alice.store.set_own_keep(chat, Some(Keep::Days(3))).unwrap();
     assert_eq!(alice.store.keep(chat).unwrap(), Keep::Days(3));

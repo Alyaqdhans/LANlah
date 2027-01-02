@@ -8,25 +8,25 @@ use lanlah_engine::settings::Backend;
 use lanlah_engine::wire::control::Availability;
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
 use lanlah_engine::wire::order::{Right, Rights};
-use lanlah_engine::{Content, Interest, Kind, Person};
+use lanlah_engine::{Content, Interest, Kind, Person, Side as End};
 use lanlah_plugins::manifest::Where;
 use lanlah_plugins::types::Spot;
 
 use super::{
     Deed, availability_phrase, availability_text, connections, details, entry, field, file, filing,
-    inside, keeping, nothing, origin, plugins, proposal, rights, show, slow, standing,
+    inside, keeping, letter_of, nothing, origin, plugins, proposal, rights, show, showing, slow,
+    sound, standing, watchers,
 };
 use crate::app::chat::{Chat, Post};
 use crate::app::dialog::{self, Dialog};
 use crate::app::preferences::{self, Change, Page};
-use crate::app::{App, Editing, EmojiFor, FieldName, Menu, Message, Talk, files};
+use crate::app::{App, Editing, EmojiFor, FieldName, Menu, Message, Talk, cutting, files};
 use crate::ui::choices::Choices;
 use crate::ui::controls::{SMALL, Side, icon_button, lined, tip};
 use crate::ui::floating::{Floating, Place};
 use crate::ui::format::Format;
 use crate::ui::grid::Grid;
 use crate::ui::i18n::{self, Phrase};
-use crate::ui::letter::Letter;
 use crate::ui::line::Line;
 use crate::ui::list::{self, List};
 use crate::ui::markup;
@@ -37,8 +37,9 @@ use crate::ui::{Element, Ui, fonts, icons};
 
 /// Width of ordinary menus.
 const WIDTH: f32 = 250.0;
-/// The same for one with longer texts.
+/// The same for one with longer texts, and for one with choices next to each other.
 const WISH: f32 = 290.0;
+const SHARING: f32 = 330.0;
 /// Reactions at the top of the menu of a message.
 const REACTIONS: [&str; 6] = ["👍", "❤️", "😂", "😮", "😢", "🔥"];
 /// Emoji next to each other.
@@ -48,9 +49,10 @@ const CELL: f32 = 42.0;
 
 type Items<'a> = Vec<Element<'a, Message>>;
 
-pub(super) fn view<'a>(app: &'a App, menu: &'a Menu, place: Place) -> Element<'a, Message> {
+/// What stands in a menu.
+fn items<'a>(app: &'a App, menu: &'a Menu) -> Items<'a> {
     let ui = &app.ui;
-    let items = match menu {
+    match menu {
         Menu::Message(id) => message(app, *id),
         Menu::Person(peer) => person(app, *peer),
         Menu::Conversation(id) => conversation(app, *id),
@@ -94,6 +96,7 @@ pub(super) fn view<'a>(app: &'a App, menu: &'a Menu, place: Place) -> Element<'a
         Menu::Votes(proposal) => vec![proposal::votes(app, *proposal)],
         Menu::Chain(conversation) => vec![keeping::chain(app, *conversation)],
         Menu::Keep(conversation) => keeping::times(app, *conversation),
+        Menu::KeepAll => keeping::first_times(app),
         Menu::Slow(conversation) => slow::menu(app, *conversation),
         Menu::Interest(conversation) => interest(app, *conversation),
         Menu::Files(conversation) => filing::menu(app, *conversation),
@@ -101,12 +104,21 @@ pub(super) fn view<'a>(app: &'a App, menu: &'a Menu, place: Place) -> Element<'a
         Menu::Connections => vec![connections::all(app)],
         Menu::Connection(peer) => vec![connections::one(app, *peer)],
         Menu::Show(peer) => vec![show::details(app, *peer)],
+        Menu::Watchers(owner) => vec![watchers::view(app, *owner)],
+        Menu::Sharing => sharing(app),
+        Menu::Microphone => sound::menu(app, End::Microphone),
+        Menu::Speakers => sound::menu(app, End::Speakers),
+        Menu::Noise => sound::noise(app),
         Menu::Role(group, peer) => rights::roles(app, *group, *peer),
         Menu::Wish(group) => rights::wishes(app, *group),
         Menu::Hands(group) => vec![rights::hands(app, *group)],
         Menu::Extent(plugin, need) => plugins::extents(app, plugin, *need),
         Menu::Panel(plugin, name) => vec![plugins::panel(app, plugin, name)],
-    };
+    }
+}
+
+pub(super) fn view<'a>(app: &'a App, menu: &'a Menu, place: Place) -> Element<'a, Message> {
+    let ui = &app.ui;
     let width = match menu {
         Menu::Emoji(_)
         | Menu::Table
@@ -119,13 +131,17 @@ pub(super) fn view<'a>(app: &'a App, menu: &'a Menu, place: Place) -> Element<'a
         | Menu::Connections
         | Menu::Connection(_)
         | Menu::Show(_)
+        | Menu::Watchers(_)
         | Menu::Hands(_) => None,
         Menu::Wish(_) => Some(WISH),
         Menu::Panel(..) => Some(plugins::PANEL.min(app.width() - 40.0)),
+        Menu::Sharing | Menu::Microphone | Menu::Speakers | Menu::Noise => {
+            Some(SHARING.min(app.width() - 40.0))
+        }
         _ => Some(WIDTH),
     };
     let padding = iced::Padding::ZERO.top(8.0).bottom(14.0);
-    let content = Column::with_children(items);
+    let content = Column::with_children(items(app, menu));
     let content: Element<'a, Message> = if let Some(width) = width {
         // There may be more to do than a small window has room for.
         let page = container(content.width(Fill)).padding(padding);
@@ -154,13 +170,48 @@ pub(super) fn view<'a>(app: &'a App, menu: &'a Menu, place: Place) -> Element<'a
         .into()
 }
 
+/// How good it is what the user shows, and what can be done about it. All of that works at once.
+fn sharing(app: &App) -> Items<'_> {
+    let ui = &app.ui;
+    let inset = |content| {
+        container(content)
+            .padding(ui.pad(0.0, 18.0, 4.0, 18.0))
+            .into()
+    };
+    let choices = showing::choices(app).into_iter();
+    let mut items: Items<'_> = choices
+        .flat_map(|(phrase, control)| [title(ui, phrase), inset(control)])
+        .collect();
+    items.push(inset(showing::sound(app)));
+    items.push(space());
+    let place = app.menu.as_ref();
+    let place = place.map_or(Place::Pointer, |(_, place)| *place);
+    let choose = Message::Show(crate::app::show::Action::Choose);
+    if app.show.shows.own.is_some() {
+        let details = Message::OpenMenu(Menu::Show(app.me), place);
+        items.push(Deed::new(icons::SCREEN_SHARE, Phrase::ShareAnother, choose).in_menu(ui));
+        items.push(Deed::new(icons::GAUGE, Phrase::ShowDetails, details).in_menu(ui));
+    } else {
+        items.push(Deed::new(icons::SCREEN_SHARE, Phrase::ShowSomething, choose).in_menu(ui));
+    }
+    let all = Message::Preferences(preferences::Action::Open(Page::Show));
+    items.push(Deed::new(icons::SETTINGS, Phrase::MoreSettings, all).in_menu(ui));
+    if app.show.shows.own.is_some() {
+        let end = Message::Show(crate::app::show::Action::End);
+        items.push(Deed::bad(icons::SCREEN_SHARE_OFF, Phrase::StopShowing, end).in_menu(ui));
+    }
+    items
+}
+
 /// What can be sent along with a message.
 fn attach(app: &App) -> Items<'_> {
     let ui = &app.ui;
     let look = |folder| Message::Files(files::Action::Search { folder });
+    let part = Message::Cut(cutting::Action::Search);
     let mut items = vec![
         Deed::new(icons::FILES, Phrase::AttachFiles, look(false)).in_menu(ui),
         Deed::new(icons::FOLDER, Phrase::AttachFolder, look(true)).in_menu(ui),
+        Deed::new(icons::SCISSORS, Phrase::AttachPart, part).in_menu(ui),
     ];
     let spot = app.open.map(|open| Spot::Chat(open.to_string()));
     items.extend(added(app, Where::Writing, spot));
@@ -179,7 +230,7 @@ fn added<'a>(app: &App, at: Where, spot: Option<Spot>) -> Items<'a> {
 }
 
 /// Room between things that do not belong together.
-fn space<'a>() -> Element<'a, Message> {
+pub(super) fn space<'a>() -> Element<'a, Message> {
     Space::new().height(10.0).into()
 }
 
@@ -347,6 +398,7 @@ fn person(app: &App, peer: PeerId) -> Items<'_> {
         let remove = Deed::bad(icons::USER_MINUS, Phrase::RemoveFromGroup, ask);
         items.push(remove.in_menu(ui));
     }
+    items.extend(details::remove(app, peer).map(|deed| deed.in_menu(ui)));
     items.push(details::block(app, peer).in_menu(ui));
     items
 }
@@ -452,20 +504,22 @@ fn connection(app: &App, peer: PeerId) -> Option<Element<'_, Message>> {
     Some(item.into())
 }
 
+/// What a slider below this changes, and how much of it there is, in percent.
+pub(super) fn share<'a>(ui: &Ui, phrase: Phrase, percent: f32) -> Element<'a, Message> {
+    let line = |text: String| Line::new(text).size(size::SMALL).color(ui.colors.muted);
+    let name = line(ui.say(phrase).to_owned()).fill(ui.start());
+    let value = line(i18n::isolate(&format!("{percent:.0} %")));
+    ui.row([name.into(), value.into()]).into()
+}
+
 /// How loud somebody is for the user.
 fn loudness<'a>(app: &'a App, person: &Person) -> Items<'a> {
     use crate::app::voice::Action;
 
     let ui = &app.ui;
-    let colors = &ui.colors;
     let peer = person.id;
     let preferences = &person.preferences;
-    let title = |phrase, percent: f32| {
-        let line = |text: String| Line::new(text).size(size::SMALL).color(colors.muted);
-        let name = line(ui.say(phrase).to_owned()).fill(ui.start());
-        let value = line(i18n::isolate(&format!("{percent:.0} %")));
-        ui.row([name.into(), value.into()])
-    };
+    let title = |phrase, percent| share(ui, phrase, percent);
     let percent = (preferences.voice() * 100.0).round();
     let slider = Slider::new(ui, 0.0..=200.0, 5.0, percent, move |percent| {
         Message::Voice(Action::Volume(peer, percent as u16))
@@ -573,7 +627,12 @@ pub(super) fn title<'a>(ui: &Ui, phrase: Phrase) -> Element<'a, Message> {
 }
 
 /// A row that shows whether it is the one that applies.
-fn option<'a>(ui: &Ui, label: &str, is_chosen: bool, message: Message) -> Element<'a, Message> {
+pub(super) fn option<'a>(
+    ui: &Ui,
+    label: &str,
+    is_chosen: bool,
+    message: Message,
+) -> Element<'a, Message> {
     let colors = &ui.colors;
     let mark = if is_chosen {
         colors.line
@@ -594,9 +653,8 @@ fn availability(app: &App) -> Items<'_> {
         Availability::Busy,
         Availability::Hidden,
     ];
-    let name = app.name(app.me);
     let rows = offered.map(|availability| {
-        let letter = Letter::person(ui, &name, 21.0)
+        let letter = letter_of(app, app.me, 21.0)
             .width(24.0)
             .standing(ui, Some(availability));
         let label = ui.say(availability_phrase(Some(availability)));
@@ -826,7 +884,7 @@ fn excerpt<'a>(
         .push(ui.row(first).spacing(10.0).height(28.0))
         .push(ui.paragraph(text, size::BODY, colors.ink))
         .width(Fill);
-    let letter = Letter::person(ui, &app.name(author), 34.0).width(36.0);
+    let letter = letter_of(app, author, 34.0).width(36.0);
     let letter = container(letter).padding([7.0, 0.0]);
     let content = ui
         .row([letter.into(), texts.into()])

@@ -8,12 +8,11 @@ use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
 use lanlah_engine::{Entry, Giver, Origin, Progress, Tie};
 
 use super::connections::{self, fact};
-use super::standing;
+use super::{letter_of, standing};
 use crate::app::{App, Menu, Message, Talk};
 use crate::ui::controls::{Side, icon_button, tip};
 use crate::ui::floating::Place;
 use crate::ui::i18n::{self, Counted, Phrase};
-use crate::ui::letter::Letter;
 use crate::ui::line::Line;
 use crate::ui::list::List;
 use crate::ui::markup;
@@ -172,7 +171,7 @@ fn tie<'a>(app: &'a App, tie: &Tie) -> Element<'a, Message> {
         return row.height(34.0).padding([0.0, 20.0]).into();
     };
     let name = app.name(known.author);
-    let letter = Letter::person(ui, &name, 17.0).width(20.0).grounded();
+    let letter = letter_of(app, known.author, 17.0).width(20.0).grounded();
     let number = muted(i18n::isolate(&format!("#{}", known.seq)));
     let text = match &known.text {
         Some(text) => Line::new(markup::plain(text)).size(size::SMALL + 0.5),

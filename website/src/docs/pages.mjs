@@ -42,7 +42,7 @@ export const groups = [
         label: 'Messages and files',
         ar: 'الرسائل والملفات',
         folder: 'guide',
-        pages: parts(GUIDE, 'Writing messages', 'Sending files', 'Pictures'),
+        pages: parts(GUIDE, 'Writing messages', 'Sending files', 'Pictures', 'Videos'),
     },
     {
         label: 'Groups',

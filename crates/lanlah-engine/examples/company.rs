@@ -16,9 +16,10 @@
 //! pictures!", pictures, and with a 📁 or "How was the festival?", a folder with more in it than
 //! most people want to have. A 🎓 or "Teach us something!" makes one of them hold a class, in
 //! which nobody else may write, speak or show anything. Whoever is a student and wants to do that
-//! raises a hand, and the teacher allows it. They understand the same in Arabic, see [`Wish`]. Everything they
-//! know is kept in the folder. With the name of a
-//! network, they stay away from all others; the first line they print does the same for the
+//! raises a hand, and the teacher allows it. With a 🌙 or "Good night!", one of them goes offline
+//! two seconds later, and comes back the same way with a 🌞 or "Good morning!". They understand
+//! the same in Arabic, see [`Wish`]. Everything they know is kept in the folder. With the name of
+//! a network, they stay away from all others; the first line they print does the same for the
 //! settings of the application. With `LANLAH_DISCOVERY`, the number of a port, only those find them
 //! who use the same one, and nobody's real LANlah meets them. With `LANLAH_VERSION` they say that they are another version
 //! than they are.
@@ -30,8 +31,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use lanlah_engine::babble;
-use lanlah_engine::settings::{Activation, Noise, Settings};
-use lanlah_engine::wire::control::Hand;
+use lanlah_engine::settings::{Activation, Noise, Settings, Wire};
+use lanlah_engine::wire::control::{Availability, Hand, Presence};
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
 use lanlah_engine::wire::op::{Rule, Timestamp};
 use lanlah_engine::wire::order::{GroupKind, Limit, Order, Right, Rights, RoleId, Until};
@@ -43,6 +44,8 @@ use tokio::time::sleep;
 struct Character {
     name: &'static str,
     about: &'static str,
+    /// The colour of their line, which is that of their letter for everybody else.
+    wire: Wire,
     greeting: &'static str,
     answers: [&'static str; 3],
 }
@@ -51,6 +54,7 @@ const CAST: [Character; 4] = [
     Character {
         name: "Salim Al Harthy",
         about: "Building things that spin",
+        wire: Wire::Cobalt,
         greeting: "Hey! Good to see you here 👋",
         answers: [
             "Sounds good to me",
@@ -61,18 +65,21 @@ const CAST: [Character; 4] = [
     Character {
         name: "نورة",
         about: "قهوة ثم كل شيء آخر",
+        wire: Wire::Rose,
         greeting: "أهلًا وسهلًا! كيف حالك اليوم؟",
         answers: ["تمام، اتفقنا", "فكرة جميلة 😍", "سأجرب ذلك الليلة"],
     },
     Character {
         name: "Maya",
         about: "",
+        wire: Wire::Copper,
         greeting: "hiii",
         answers: ["ok!", "lol same", "on it 🔥"],
     },
     Character {
         name: "عمر البلوشي",
         about: "Backend in the morning, football in the evening",
+        wire: Wire::Turquoise,
         greeting: "السلام عليكم، جربت النسخة الجديدة؟",
         answers: ["صحيح، حتى أنا لاحظت", "good point", "دقيقة وأرجع لك"],
     },
@@ -217,6 +224,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         let mut settings = Settings::default();
         character.name.clone_into(&mut settings.profile.name);
         character.about.clone_into(&mut settings.profile.about);
+        settings.appearance.wire = character.wire;
         settings.network.ignored.clone_from(&ignored);
         if let Some(port) = discovery {
             settings.network.discovery_port = port;
@@ -291,6 +299,9 @@ enum Wish {
     Learn,
     /// Slow mode, or an end to it.
     Pause,
+    /// To be left alone by one of them, or not any more.
+    Sleep,
+    Wake,
 }
 
 impl Wish {
@@ -309,6 +320,10 @@ impl Wish {
             Self::Learn
         } else if says('⏳', ["Slow down!", "تمهّلوا!"]) {
             Self::Pause
+        } else if says('🌙', ["Good night!", "تصبحون على خير!"]) {
+            Self::Sleep
+        } else if says('🌞', ["Good morning!", "صباح الخير!"]) {
+            Self::Wake
         } else if says('📞', ["Shall we talk?", "هل نتحدث؟"]) {
             Self::Talk
         } else if says('📺', ["Show us!", "اعرضوا لنا!"]) {
@@ -468,6 +483,20 @@ async fn fulfil(
             };
             let order = Command::Order(conversation, vec![limit]);
             actor.engine.send(order);
+        }
+        Wish::Sleep | Wish::Wake if index == 1 => {
+            // There is time to look somewhere else.
+            sleep(Duration::from_secs(2)).await;
+            let availability = if matches!(wish, Wish::Sleep) {
+                actor.engine.send(Command::LeaveVoice);
+                Availability::Hidden
+            } else {
+                Availability::Online
+            };
+            actor.engine.send(Command::SetPresence(Presence {
+                availability,
+                note: String::new(),
+            }));
         }
         Wish::Know => {
             if let Some(plan) = PLANS.get(index) {
@@ -636,8 +665,11 @@ async fn give_files(actor: &mut Actor, index: usize, conversation: ConversationI
             send_files(actor, conversation, "", &files).await;
         }
         2 => {
-            let files = [("harbour trailer.mp4", 30_000_000)];
-            send_files(actor, conversation, "look at this 🔥", &files).await;
+            let name = "harbour trailer.mp4";
+            if let Err(error) = write_film(&actor.desk.join(name), 30_000_000) {
+                println!("{name} could not be written: {error}");
+            }
+            send_files(actor, conversation, "look at this 🔥", &[(name, 0)]).await;
         }
         _ => {}
     }
@@ -692,7 +724,7 @@ async fn send_files(
     let mut paths: Vec<PathBuf> = Vec::new();
     for (name, size) in files {
         let path = actor.desk.join(name);
-        // Pictures are there already.
+        // Pictures and films are there already.
         if *size > 0
             && let Err(error) = write_noise(&path, *size)
         {
@@ -872,9 +904,29 @@ fn bounce(path: &Path) -> std::io::Result<()> {
 }
 
 fn write_noise(path: &Path, size: usize) -> std::io::Result<()> {
+    write(path, &noise(size))
+}
+
+fn write(path: &Path, content: &[u8]) -> std::io::Result<()> {
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder)?;
     }
+    std::fs::write(path, content)
+}
+
+/// Writes a film that can really be watched. Like all large ones, it takes a while to fetch: a part
+/// that every player skips makes it as large as it should be.
+fn write_film(path: &Path, size: usize) -> std::io::Result<()> {
+    let mut film = include_bytes!("harbour.mp4").to_vec();
+    let rest = size.saturating_sub(film.len()).max(8);
+    film.extend_from_slice(&(rest as u32).to_be_bytes());
+    film.extend_from_slice(b"free");
+    film.extend(noise(rest - 8));
+    write(path, &film)
+}
+
+/// So many bytes that nobody can make fewer.
+fn noise(size: usize) -> Vec<u8> {
     let mut state = size as u64 | 1;
     let words = std::iter::repeat_with(|| {
         state ^= state << 13;
@@ -882,8 +934,7 @@ fn write_noise(path: &Path, size: usize) -> std::io::Result<()> {
         state ^= state << 17;
         state.to_le_bytes()
     });
-    let content: Vec<u8> = words.take(size.div_ceil(8)).flatten().take(size).collect();
-    std::fs::write(path, content)
+    words.take(size.div_ceil(8)).flatten().take(size).collect()
 }
 
 fn show(actor: &Actor, seed: u32) {
